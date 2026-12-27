@@ -3,15 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>testbench — test &amp; code quality dashboard</title>
-<meta name="description" content="testbench: a test-run and code-quality dashboard, demoed on fixture data.">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121215">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbf9">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='14' height='14' fill='none' stroke='%23d4a050' stroke-width='1.5'/><rect x='3.5' y='7' width='9' height='2' fill='%23d4a050'/></svg>">
+<title>testbench: test runs and code quality</title>
+<meta name="description" content="A bench for test results. Twenty sample runs on one chart, or open your own JUnit XML and SARIF files; they are read in your browser and not uploaded.">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a1d1b">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9ece8">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23fbfcf9'/><path d='M0 8h32M0 16h32M0 24h32M8 0v32M16 0v32M24 0v32' stroke='%23c4dac6'/><path d='M2 20h8l3-12 5 18 3-9h9' fill='none' stroke='%23b8281a' stroke-width='2.5' stroke-linejoin='round'/></svg>">
 <script>
-// Same theme rule as the rest of j4den.com, run before paint so there is no
-// flash: a saved choice wins, otherwise follow the device. Dark is the
-// default and carries no attribute.
+// The site's theme rule, before paint: a saved choice wins, otherwise the
+// device decides. Dark carries no attribute.
 (function () {
   try {
     var saved = localStorage.getItem('theme');
@@ -19,287 +18,179 @@
         window.matchMedia('(prefers-color-scheme: light)').matches)) {
       document.documentElement.setAttribute('data-theme', 'light');
     }
-  } catch (e) { /* private mode refuses localStorage; stay dark */ }
+  } catch (e) { /* storage off */ }
 })();
 </script>
-<link rel="stylesheet" href="./css/testbench.css">
+<link rel="preload" href="./fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./css/testbench.css?v=2">
 </head>
 <body>
 
-<div class="demo-banner">
-  <span class="demo-dot" aria-hidden="true"></span>
-  <span>Demo — every number on this page is fixture data from <code>js/fixtures.js</code>. No test runner or analyser is connected.</span>
-</div>
-
-<header class="topbar">
-  <div class="brand">
-    <span class="logo" aria-hidden="true"></span>
-    <span class="brand-name">testbench</span>
+<header class="top">
+  <h1 class="name">testbench</h1>
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" id="tab-runs" data-tab="runs" role="tab" aria-controls="pane-runs">Test runs</button>
+    <button class="tab" id="tab-quality" data-tab="quality" role="tab" aria-controls="pane-quality">Code quality</button>
   </div>
-
-  <nav class="tabs" role="tablist" aria-label="sections">
-    <button class="tab is-active" id="tab-runs" data-tab="runs" role="tab" aria-selected="true" aria-controls="pane-runs">Test runs</button>
-    <button class="tab" id="tab-quality" data-tab="quality" role="tab" aria-selected="false" aria-controls="pane-quality" tabindex="-1">Code quality</button>
-  </nav>
-
-  <div class="topbar-right">
-    <div class="repo-picker">
-      <span class="rp-label">repo</span>
-      <select id="repo-select" aria-label="repository">
-        <option>acme/payments-api</option>
-        <option>acme/web-client</option>
-        <option>acme/ingest-worker</option>
-      </select>
-    </div>
-    <span class="branch-chip"><span class="branch-icon"></span>main</span>
-    <button class="icon-btn theme-toggle" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme">
-      <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="4.2"/>
-        <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/>
-      </svg>
-      <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>
-      </svg>
-    </button>
+  <div class="top-right">
+    <button class="link" id="btn-help" type="button" aria-haspopup="dialog">Keys</button>
+    <button class="link" id="theme-toggle" type="button">Light</button>
   </div>
 </header>
 
-<!-- ══════════════ TEST RUNS ══════════════ -->
-<main class="pane is-active" id="pane-runs" data-pane="runs" role="tabpanel" aria-labelledby="tab-runs">
-  <aside class="rail">
-    <div class="rail-head">
-      <h2>Runs</h2>
-      <button class="icon-btn" data-demo="Nothing to refresh: the run list is fixture data." title="Refresh" aria-label="Refresh">↻</button>
-    </div>
+<div class="source">
+  <p id="source-text"></p>
+  <button class="btn" id="btn-open" type="button">Open your results</button>
+  <button class="link" id="btn-sample" type="button" hidden>Back to the sample</button>
+  <input id="file-input" type="file" multiple accept=".xml,.json,.sarif,text/xml,application/xml,application/json" hidden>
+</div>
+<p class="problems" id="problems" role="alert" hidden></p>
+
+<main class="pane" id="pane-runs" data-pane="runs" role="tabpanel" aria-labelledby="tab-runs">
+  <aside class="rail" aria-label="Runs">
     <div class="rail-tools">
-      <input class="search" id="run-search" type="search" placeholder="filter runs  /" aria-label="Filter runs by id, sha, branch, author or message" autocomplete="off" spellcheck="false">
-      <div class="filter-group" id="run-filter" role="group" aria-label="Run filter">
-        <button class="chip is-active" data-value="all">all</button>
-        <button class="chip" data-value="failed">failed</button>
-        <button class="chip" data-value="main">main</button>
+      <input class="search" id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by number, commit, branch, author or message" autocomplete="off" spellcheck="false">
+      <div class="choice" id="run-filter" role="group" aria-label="Which runs">
+        <button data-value="all">All</button>
+        <button data-value="failed">Failed</button>
+        <button data-value="main">On main</button>
       </div>
     </div>
     <div class="run-list" id="run-list"></div>
-    <div class="rail-foot">
-      <span class="dim" id="run-count"></span>
-      <span class="dim">j / k to move</span>
-    </div>
+    <p class="rail-foot" id="run-count"></p>
   </aside>
 
-  <section class="content">
-    <!-- run header -->
-    <div class="run-head">
-      <div class="run-title">
-        <h1 id="run-title">Run #218</h1>
-        <span class="verdict" id="run-verdict">passed</span>
-      </div>
+  <div class="content">
+    <section class="run-head" aria-live="polite">
+      <h2><span id="run-title"></span> <span class="stamp" id="run-verdict"></span></h2>
       <p class="run-msg" id="run-msg"></p>
-      <div class="run-sub" id="run-sub">—</div>
-      <div class="run-actions">
-        <button class="btn" id="btn-rerun" data-demo="Re-running needs a connected runner; this demo runs on fixtures.">re-run failed</button>
-        <button class="btn" id="btn-log">download log</button>
-        <button class="btn btn-primary" id="btn-details" aria-haspopup="dialog">details</button>
+      <p class="run-sub" id="run-sub"></p>
+      <div class="actions">
+        <button class="btn" id="btn-details" aria-haspopup="dialog">Details</button>
+        <button class="btn" id="btn-log">Download log</button>
+        <button class="btn" id="btn-copy">Copy failed test names</button>
       </div>
-    </div>
+    </section>
 
-    <!-- metrics -->
-    <div class="metrics" id="metrics"></div>
-
-    <div class="split split-charts">
-      <!-- pass / fail / skip per run -->
-      <div class="card">
-        <div class="card-head">
-          <h3>Results — last 20 runs</h3>
-          <div class="legend">
-            <span class="lg"><i class="sw sw-pass"></i>passed</span>
-            <span class="lg"><i class="sw sw-fail"></i>failed</span>
-            <span class="lg"><i class="sw sw-skip"></i>skipped</span>
-          </div>
-        </div>
-        <div class="card-body">
-          <div class="chart" id="chart"></div>
-          <div class="chart-axis"><span>oldest</span><span class="dim">every column is a run, click one to open it</span><span>latest</span></div>
-        </div>
-      </div>
-
-      <!-- coverage trend -->
-      <div class="card">
-        <div class="card-head">
-          <h3>Coverage trend</h3>
-          <span class="dim" id="coverage-note"></span>
-        </div>
-        <div class="card-body">
-          <div class="coverage" id="coverage"></div>
-        </div>
-      </div>
-    </div>
+    <section class="recorder" aria-label="All runs on one chart">
+      <div class="paper" id="paper"></div>
+      <p class="caption" id="paper-note"></p>
+    </section>
 
     <div class="split">
-      <!-- suite tree -->
-      <div class="card">
-        <div class="card-head">
-          <h3>Suites <span class="dim" id="suite-note"></span></h3>
-          <div class="filter-group" id="suite-filter" role="group" aria-label="Suite filter">
-            <button class="chip is-active" data-value="all">all</button>
-            <button class="chip" data-value="failed">failed</button>
-            <button class="chip" data-value="slow">slowest</button>
+      <section>
+        <div class="section-head">
+          <h3>Suites</h3><span class="soft" id="suite-note"></span>
+          <div class="choice" id="suite-filter" role="group" aria-label="Which suites">
+            <button data-value="all">All</button>
+            <button data-value="failed">Failed</button>
+            <button data-value="slow">Slowest three</button>
           </div>
         </div>
-        <div class="card-body no-pad">
-          <div class="tree" id="tree"></div>
-        </div>
-      </div>
-
-      <!-- failure detail -->
-      <div class="card">
-        <div class="card-head">
-          <h3>Failure detail</h3>
-          <span class="dim" id="detail-case"></span>
-        </div>
-        <div class="card-body" id="detail-body" aria-live="polite"></div>
-      </div>
+        <div class="tree" id="tree"></div>
+      </section>
+      <section>
+        <div class="section-head"><h3>Test</h3><span class="soft" id="detail-case"></span></div>
+        <div id="detail-body" aria-live="polite"></div>
+      </section>
     </div>
 
-    <!-- flaky tests -->
-    <div class="card">
-      <div class="card-head">
-        <h3>Flaky tests</h3>
-        <span class="dim">tagged by the team · flip rate is how often the verdict changed between consecutive runs</span>
-      </div>
-      <div class="card-body no-pad table-wrap">
-        <table class="table">
-          <thead>
-            <tr><th>test</th><th>suite</th><th class="num">flip rate</th><th class="num">last 20</th><th>owner</th></tr>
-          </thead>
+    <section>
+      <div class="section-head"><h3>Flaky tests</h3><span class="soft" id="flaky-note"></span></div>
+      <div class="table-wrap">
+        <table class="flaky">
+          <thead><tr><th>Test</th><th>Suite</th><th class="num">Changed its mind</th><th>Every run</th><th class="owner">Owner</th></tr></thead>
           <tbody id="flaky-body"></tbody>
         </table>
       </div>
-    </div>
-  </section>
+    </section>
+  </div>
 </main>
 
-<!-- ══════════════ CODE QUALITY ══════════════ -->
 <main class="pane" id="pane-quality" data-pane="quality" role="tabpanel" aria-labelledby="tab-quality">
-  <aside class="rail">
-    <div class="rail-head"><h2>Rule sets</h2></div>
+  <aside class="rail" aria-label="Rule sets">
+    <h3>Rule sets</h3>
     <div class="ruleset-list" id="ruleset-list"></div>
-    <div class="rail-foot">
-      <span class="dim" id="ruleset-count"></span>
-      <button class="link-btn" data-demo="Rule configuration isn't in the demo; toggle sets above to filter.">configure</button>
-    </div>
+    <p class="rail-foot" id="ruleset-count"></p>
   </aside>
 
-  <section class="content">
-    <div class="run-head">
-      <div class="run-title">
-        <h1>Code quality</h1>
-        <span class="verdict verdict-warn" id="q-verdict"></span>
-      </div>
-      <div class="run-sub" id="scan-sub"></div>
-      <div class="run-actions">
-        <button class="btn" id="btn-sarif">export SARIF</button>
-        <button class="btn btn-primary" data-demo="Scanning needs a connected analyser; this demo runs on fixtures.">re-scan</button>
-      </div>
+  <div class="content">
+    <section class="run-head">
+      <h2>Code quality <span class="stamp" id="q-verdict"></span></h2>
+      <p class="run-sub" id="scan-sub"></p>
+      <div class="actions"><button class="btn" id="btn-sarif">Download as SARIF</button></div>
+    </section>
+
+    <div class="split split-q" id="q-top">
+      <section>
+        <div class="section-head"><h3>By severity</h3></div>
+        <div id="sev-bars"></div>
+        <table class="measures" id="q-measures"></table>
+      </section>
+      <section id="scatter-section">
+        <div class="section-head"><h3>Coverage against complexity</h3></div>
+        <div id="scatter"></div>
+        <p class="caption">The shaded corner is over 14 in complexity and under 70% covered.</p>
+      </section>
     </div>
 
-    <div class="metrics" id="q-metrics"></div>
-
-    <div class="split">
-      <div class="card">
-        <div class="card-head">
-          <h3>Findings by severity</h3>
+    <section>
+      <div class="section-head">
+        <h3>Findings</h3><span class="soft" id="findings-count"></span>
+        <div class="choice" id="finding-filter" role="group" aria-label="Severity">
+          <button data-value="all">All</button>
+          <button data-value="blocker">Blocker</button>
+          <button data-value="major">Major</button>
+          <button data-value="minor">Minor</button>
         </div>
-        <div class="card-body">
-          <div class="sev-bars" id="sev-bars"></div>
-        </div>
+        <input class="search" id="finding-search" type="search" placeholder="Rule, message or file" aria-label="Find a finding by rule, message or file" autocomplete="off" spellcheck="false">
       </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>Coverage vs complexity</h3>
-          <span class="dim">bottom-right needs attention · hover a point for the file</span>
-        </div>
-        <div class="card-body">
-          <div class="scatter" id="scatter">
-            <span class="ax ax-y">coverage %</span>
-            <span class="ax ax-x">cyclomatic complexity</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>Findings <span class="dim" id="findings-count"></span></h3>
-        <div class="card-tools">
-          <input class="search" id="finding-search" type="search" placeholder="rule, message or file  /" aria-label="Filter findings" autocomplete="off" spellcheck="false">
-          <div class="filter-group" id="finding-filter" role="group" aria-label="Severity filter">
-            <button class="chip is-active" data-value="all">all</button>
-            <button class="chip" data-value="blocker">blocker</button>
-            <button class="chip" data-value="major">major</button>
-            <button class="chip" data-value="minor">minor</button>
-          </div>
-        </div>
-      </div>
-      <div class="card-body no-pad table-wrap">
-        <table class="table findings">
-          <thead>
-            <tr><th>severity</th><th>rule</th><th>message</th><th>file</th><th class="num">line</th></tr>
-          </thead>
+      <div class="table-wrap">
+        <table class="findings">
+          <thead><tr><th>Severity</th><th>Rule</th><th>What it says</th><th>File</th><th class="num">Line</th></tr></thead>
           <tbody id="findings-body"></tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <div class="card-head">
-        <h3>Hotspots</h3>
-        <span class="dim">files ranked by churn × complexity</span>
+    <section id="hotspot-section">
+      <div class="section-head"><h3>Hotspots</h3><span class="soft">complex files that keep changing</span></div>
+      <div class="table-wrap">
+        <table class="hotspots">
+          <thead><tr><th>File</th><th class="risk">Changes × complexity</th><th class="num">Changes</th><th class="num">Complexity</th><th class="num">Covered</th></tr></thead>
+          <tbody id="hotspots"></tbody>
+        </table>
       </div>
-      <div class="card-body no-pad">
-        <div class="hotspots" id="hotspots"></div>
-      </div>
-    </div>
-  </section>
+    </section>
+  </div>
 </main>
 
-<footer class="footer">
-  <span>testbench — demo build</span>
-  <span class="dim">structure and interaction are real; data is fixtures</span>
-  <button class="link-btn" id="btn-help" aria-haspopup="dialog">keyboard shortcuts</button>
-  <a href="https://github.com/JadenB9/testbench" target="_blank" rel="noopener noreferrer">source</a>
-</footer>
+<footer class="footer"><a href="https://github.com/JadenB9/testbench" rel="noopener">Source on GitHub</a></footer>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="notice" id="notice" role="status"></div>
 
-<!-- run details drawer -->
 <dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
-  <div class="drawer-head">
-    <h2 id="drawer-title">Run</h2>
-    <button class="icon-btn" id="drawer-close" type="button" aria-label="Close">×</button>
-  </div>
-  <div class="drawer-body" id="drawer-body"></div>
+  <div class="dialog-head"><h2 id="drawer-title"></h2><button class="btn" id="drawer-close" type="button">Close</button></div>
+  <div id="drawer-body"></div>
 </dialog>
 
-<!-- keyboard shortcuts -->
 <dialog class="help" id="help" aria-labelledby="help-title">
-  <div class="drawer-head">
-    <h2 id="help-title">Keyboard shortcuts</h2>
-    <button class="icon-btn" id="help-close" type="button" aria-label="Close">×</button>
-  </div>
+  <div class="dialog-head"><h2 id="help-title">Keys</h2><button class="btn" id="help-close" type="button">Close</button></div>
   <dl class="keys">
-    <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>older / newer run</dd>
-    <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>same, while the run list has focus</dd>
-    <dt><kbd>i</kbd></dt><dd>open the run's details</dd>
-    <dt><kbd>1</kbd> <kbd>2</kbd></dt><dd>test runs / code quality</dd>
-    <dt><kbd>/</kbd></dt><dd>focus the filter box</dd>
-    <dt><kbd>t</kbd></dt><dd>switch light / dark</dd>
-    <dt><kbd>?</kbd></dt><dd>this list</dd>
-    <dt><kbd>esc</kbd></dt><dd>close a panel or leave a filter box</dd>
+    <dt>j, k</dt><dd>Older run, newer run</dd>
+    <dt>Up, Down</dt><dd>The same, inside the run list</dd>
+    <dt>i</dt><dd>Details of the run</dd>
+    <dt>o</dt><dd>Open your results</dd>
+    <dt>1, 2</dt><dd>Test runs, code quality</dd>
+    <dt>/</dt><dd>Go to the search box</dd>
+    <dt>t</dt><dd>Light or dark</dd>
+    <dt>?</dt><dd>This list</dd>
+    <dt>Esc</dt><dd>Close a panel, or leave a search box</dd>
   </dl>
 </dialog>
 
-<script src="./js/fixtures.js"></script>
-<script src="./js/testbench.js"></script>
+<script src="./js/fixtures.js?v=2"></script>
+<script src="./js/reports.js?v=2"></script>
+<script src="./js/testbench.js?v=2"></script>
 </body>
 </html>

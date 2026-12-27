@@ -1,10 +1,10 @@
-/* testbench — rendering and interaction.
-   Everything on the page is derived from window.FIXTURES; swap that for a
-   fetch() against a real runner and the views keep working. */
+/* Draws both tabs from one object: window.FIXTURES, or report files the visitor
+   opened (reports.js turns those into the same shape). */
 (() => {
   "use strict";
 
-  const F = window.FIXTURES;
+  const SAMPLE = window.FIXTURES;
+  let F = SAMPLE;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, html) => {
     const n = document.createElement(tag);
@@ -16,8 +16,8 @@
     String(s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const NEWEST = F.runs[F.runs.length - 1];
-  let currentRun = NEWEST;
+  const newest = () => F.runs[F.runs.length - 1];
+  let currentRun = newest();
   let activeTab = "runs";
   let runFilter = "all";     // all | failed | main
   let runQuery = "";
@@ -26,13 +26,13 @@
   let findingQuery = "";
   let openFinding = -1;      // index into F.findings whose snippet is expanded
   let selectedCase = null;   // { suite, case } shown in the failure panel
-  let toastTimer = null;
+  let noticeTimer = null;
+  let compareWith = null;    // run id picked in the details panel
 
-  /* ── theme ──────────────────────────────────────────────────── */
   // Same contract as the rest of j4den.com: data-theme="light" on <html>
   // for light, no attribute for dark, the choice saved as localStorage.theme.
   // The inline script in <head> already applied it before paint.
-  const THEME_COLOR = { dark: "#121215", light: "#fbfbf9" };
+  const THEME_COLOR = { dark: "#1a1d1b", light: "#e9ece8" };
 
   function currentTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -43,9 +43,12 @@
     else document.documentElement.removeAttribute("data-theme");
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = THEME_COLOR[name]; });
     const b = $("theme-toggle");
-    b.setAttribute("aria-label", name === "light" ? "Switch to dark theme" : "Switch to light theme");
-    b.title = b.getAttribute("aria-label");
+    b.textContent = name === "light" ? "Dark" : "Light";
+    b.setAttribute("aria-label", name === "light" ? "Switch to the dark theme" : "Switch to the light theme");
   }
+
+  // Paths may break after a slash, not in the middle of a name
+  const path = (p) => esc(p).replace(/\//g, "/<wbr>");
 
   function toggleTheme() {
     const next = currentTheme() === "light" ? "dark" : "light";
@@ -67,13 +70,11 @@
     }
   }
 
-  /* ── small helpers ──────────────────────────────────────────── */
-  function toast(msg) {
-    const t = $("toast");
+  function notice(msg) {
+    const t = $("notice");
     t.textContent = msg;
-    t.classList.add("is-shown");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove("is-shown"), 2600);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { t.textContent = ""; }, 3000);
   }
 
   function download(name, text, type) {
@@ -87,18 +88,20 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // Relative times are measured from the fixture clock, not Date.now(), so
-  // the demo reads the same on any day.
-  const NOW = Date.parse(F.now);
+  // The sample has its own clock, so it reads the same on any day.
   function ago(iso) {
-    const mins = Math.round((NOW - Date.parse(iso)) / 60000);
+    if (!iso) return "";
+    const now = F.runsOwn ? Date.now() : Date.parse(SAMPLE.now);
+    const mins = Math.round((now - Date.parse(iso)) / 60000);
+    if (mins < 1) return "just now";
     if (mins < 60) return `${mins} min ago`;
     const hrs = Math.round(mins / 60);
     if (hrs < 24) return `${hrs} h ago`;
     const days = Math.round(hrs / 24);
-    return days === 1 ? "yesterday" : `${days} days ago`;
+    return days === 1 ? "yesterday" : days < 60 ? `${days} days ago` : fmtDay(iso);
   }
 
+  const fmtDay = (iso) => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function fmtDate(ms) {
     const d = new Date(ms);
@@ -107,14 +110,16 @@
   }
 
   function fmtSecs(secs) {
+    if (secs < 1) return `${Math.round(secs * 1000)} ms`;
     if (secs < 60) return `${Number.isInteger(secs) ? secs : secs.toFixed(1)} s`;
-    const m = Math.floor(secs / 60);
-    return `${m}m ${String(Math.round(secs - m * 60)).padStart(2, "0")}s`;
+    const whole = Math.round(secs);
+    const m = Math.floor(whole / 60);
+    return `${m} min ${String(whole - m * 60).padStart(2, "0")} s`;
   }
 
   const durationOf = (run) => run.stages.reduce((n, s) => n + s, 0);
   const runIndex = (run) => F.runs.indexOf(run);
-  const parseCaseDuration = (d) => (/([\d.]+)\s*s/.test(d) ? Number(RegExp.$1) : 0);
+  const parseCaseDuration = (d) => { const m = /([\d.]+)\s*s/.exec(d); return m ? Number(m[1]) : 0; };
 
   const VERDICT = { P: "passed", F: "failed", S: "skipped", "-": "not run" };
   const TRIGGER = {
@@ -124,16 +129,27 @@
     manual: (r) => `started by ${r.author}`,
   };
 
-  // A verdict strip: one tick per run, oldest first. The big version carries
-  // a title per tick so hovering says which run it was.
+  // Drawn by hand, the way someone goes down a check sheet with a pen
+  const MARK = {
+    passed: '<path d="M2.2 8.9c1.3.8 2.4 2.1 3.2 3.9C7 8.6 9.7 5 13.9 2.3"/>',
+    failed: '<path d="M3 3.200c3.1 2.5 6.5 6 10 9.700M12.6 2.600C9.3 5.7 6.4 9 3.3 13.2"/>',
+    skipped: '<path d="M2.6 8.400c3.3-.7 7-.8 10.9-.4"/>',
+    cancelled: '<path d="M2.6 8.400c3.3-.7 7-.8 10.9-.4"/>',
+    "not run": '<path d="M7.5 8h1"/>',
+  };
+  const mark = (status) => `<svg class="mark m-${status.replace(" ", "-")}" viewBox="0 0 16 16" aria-hidden="true">${MARK[status]}</svg>`;
+
+  // One tick per run, oldest first
   function strip(hist, cur, big) {
     const cls = { P: "h-p", F: "h-f", S: "h-s", "-": "h-x" };
     const fails = [...hist].filter((ch) => ch === "F").length;
-    const ticks = [...hist].map((ch, i) => {
+    const from = Math.max(0, hist.length - 60);
+    const ticks = [...hist].slice(from).map((ch, k) => {
+      const i = k + from;
       const t = big ? ` title="#${F.runs[i].id} ${VERDICT[ch]}"` : "";
       return `<i class="${cls[ch]}${i === cur ? " is-now" : ""}"${t}></i>`;
     }).join("");
-    return `<span class="hist${big ? " hist-big" : ""}" role="img" aria-label="last ${hist.length} runs: ${fails} failed">${ticks}</span>`;
+    return `<span class="hist${big ? " hist-big" : ""}" role="img" aria-label="failed ${fails} of ${hist.length} runs">${ticks}</span>`;
   }
 
   function flipsOf(hist) {
@@ -146,34 +162,12 @@
     return { flips, pairs };
   }
 
-  // Tiny line for a metric card, stretched to the card's width. The stroke
-  // is non-scaling so the stretch doesn't fatten it, and the current run is
-  // a vertical tick rather than a dot (a dot would stretch with it).
-  function spark(values, cur) {
-    const W = 100, H = 22, pad = 2;
-    const nums = values.filter((v) => v != null);
-    if (!nums.length) return "";
-    const min = Math.min(...nums), max = Math.max(...nums);
-    const x = (i) => pad + (i / (values.length - 1)) * (W - pad * 2);
-    const y = (v) => (max === min ? H / 2 : pad + (1 - (v - min) / (max - min)) * (H - pad * 2));
-    let d = "", pen = false;
-    values.forEach((v, i) => {
-      if (v == null) { pen = false; return; }
-      d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
-      pen = true;
-    });
-    const tick = `<line class="spark-now" x1="${x(cur).toFixed(1)}" x2="${x(cur).toFixed(1)}" y1="0" y2="${H}" vector-effect="non-scaling-stroke"/>`;
-    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">` +
-      `${tick}<path d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
-  }
-
-  /* ── url state ──────────────────────────────────────────────── */
   // Everything you can click into is in the query string, so a link to a
   // failing run opens on that run. Defaults are left out to keep it short.
   function readState() {
     const p = new URLSearchParams(location.search);
     activeTab = p.get("tab") === "quality" || location.hash === "#quality" ? "quality" : "runs";
-    currentRun = F.runs.find((r) => String(r.id) === p.get("run")) || NEWEST;
+    currentRun = F.runs.find((r) => String(r.id) === p.get("run")) || newest();
     runFilter = ["failed", "main"].includes(p.get("runs")) ? p.get("runs") : "all";
     runQuery = p.get("q") || "";
     suiteFilter = ["failed", "slow"].includes(p.get("suites")) ? p.get("suites") : "all";
@@ -192,14 +186,14 @@
   function writeState() {
     const p = new URLSearchParams();
     if (activeTab !== "runs") p.set("tab", activeTab);
-    if (currentRun !== NEWEST) p.set("run", currentRun.id);
+    if (currentRun !== newest()) p.set("run", currentRun.id);
     if (runFilter !== "all") p.set("runs", runFilter);
     if (runQuery) p.set("q", runQuery);
     if (suiteFilter !== "all") p.set("suites", suiteFilter);
     const first = firstFailure(currentRun);
     if (selectedCase && !(first && first.case.name === selectedCase.case.name && first.suite === selectedCase.suite)) {
       const suite = F.suites.find((s) => s.name === selectedCase.suite);
-      p.set("case", `${suite.name}:${suite.cases.findIndex((c) => c.name === selectedCase.case.name)}`);
+      if (suite) p.set("case", `${suite.name}:${suite.cases.findIndex((c) => c.name === selectedCase.case.name)}`);
     }
     if (sevFilter !== "all") p.set("sev", sevFilter);
     if (findingQuery) p.set("find", findingQuery);
@@ -213,12 +207,13 @@
     activeTab = name;
     document.querySelectorAll(".tab").forEach((t) => {
       const on = t.dataset.tab === name;
-      t.classList.toggle("is-active", on);
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
       if (on && focus) t.focus();
     });
-    document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("is-active", p.dataset.pane === name));
+    document.querySelectorAll(".pane").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    renderSource();
+    renderSized();
     writeState();
   }
 
@@ -239,15 +234,28 @@
   }
 
   /* ── per-run suite results ──────────────────────────────────── */
-  // A case's verdict in a run is its history letter for that run. Suite
-  // failure counts come from the run's `failedBy` (listed cases are a
-  // sample), and any change in the skip count lands on the largest suite so
-  // the suite totals always add up to the run's own numbers.
+  // A case's verdict is its history letter for that run. The sample lists only
+  // some cases of each suite, so its counts come from the run's `failedBy`, and a
+  // change in skips lands on the largest suite to keep the totals right.
   function withStatus(c, run) {
-    return { ...c, status: VERDICT[c.history[runIndex(run)]] };
+    const i = runIndex(run);
+    if (!F.runsOwn) return { ...c, status: VERDICT[c.history[i]] };
+    return { ...c, status: VERDICT[c.history[i]], duration: fmtSecs(c.seconds[i]), detail: c.details[i] };
   }
 
   function suitesFor(run) {
+    if (F.runsOwn) {
+      const i = runIndex(run);
+      return F.suites.map((s) => {
+        const n = { P: 0, F: 0, S: 0, "-": 0 };
+        s.cases.forEach((c) => n[c.history[i]]++);
+        return {
+          name: s.name, duration: s.cases.reduce((t, c) => t + c.seconds[i], 0), total: n.P + n.F + n.S,
+          failed: n.F, skipped: n.S, passed: n.P,
+          cases: s.cases.filter((c) => c.history[i] !== "-").map((c) => withStatus(c, run)),
+        };
+      }).filter((s) => s.total);
+    }
     const failedBy = run.failedBy || {};
     const baseSkipped = F.suites.reduce((n, s) => n + s.skipped, 0);
     const largest = F.suites.reduce((a, b) => (b.total > a.total ? b : a));
@@ -275,9 +283,9 @@
     return s && s.cases.find((c) => c.name === caseName);
   }
 
-  /* ── run list ───────────────────────────────────────────────── */
   function selectRun(run) {
     currentRun = run;
+    compareWith = null;
     selectedCase = firstFailure(run);
     renderRunsTab();
   }
@@ -285,9 +293,7 @@
   function renderRunsTab() {
     renderRuns();
     renderRunHeader();
-    renderMetrics();
-    renderChart();
-    renderCoverage();
+    renderPaper();
     renderTree();
     renderDetail();
     renderFlaky();
@@ -301,7 +307,7 @@
       if (runFilter === "failed" && r.status !== "failed") return false;
       if (runFilter === "main" && r.branch !== "main") return false;
       if (!q) return true;
-      return [`#${r.id}`, r.sha, r.branch, r.author, r.message, r.status].some((s) => s.toLowerCase().includes(q));
+      return [`#${r.id}`, r.sha, r.branch, r.author, r.message, r.status].some((s) => s && s.toLowerCase().includes(q));
     });
   }
 
@@ -313,20 +319,19 @@
       const active = run.id === currentRun.id;
       const b = el("button", "run-item" + (active ? " is-active" : ""));
       if (active) b.setAttribute("aria-current", "true");
-      b.innerHTML =
-        `<div class="ri-top"><span class="ri-id">#${run.id}</span>` +
-        `<span class="ri-status st-${esc(run.status)}">${esc(run.status)}</span>` +
-        `<span class="ri-when">${esc(ago(run.startedAt))}</span></div>` +
-        `<div class="ri-msg">${esc(run.message)}</div>` +
-        `<div class="ri-meta"><span>${esc(run.sha)}</span><span>${esc(run.branch)}</span><span>${esc(run.author)}</span></div>`;
+      b.innerHTML = mark(run.status) +
+        `<span class="ri-id">#${run.id}</span><span class="ri-when">${esc(ago(run.startedAt))}</span>` +
+        `<span class="ri-msg">${esc(run.message)}</span>` +
+        (run.branch ? `<span class="ri-meta">${esc(run.branch)}, ${esc(run.author)}</span>` : "") +
+        `<span class="sr">${esc(run.status)}</span>`;
       b.addEventListener("click", () => selectRun(run));
       box.appendChild(b);
     });
-    if (!list.length) box.appendChild(el("div", "empty", "No runs match."));
+    if (!list.length) box.appendChild(el("div", "empty", "No run matches. Clear the search or pick All."));
 
     const failed = F.runs.filter((r) => r.status === "failed").length;
     $("run-count").textContent = list.length === F.runs.length
-      ? `${F.runs.length} runs · ${failed} failed`
+      ? `${F.runs.length} ${F.runs.length === 1 ? "run" : "runs"}, ${failed} failed`
       : `${list.length} of ${F.runs.length} runs`;
   }
 
@@ -334,118 +339,96 @@
     const r = currentRun;
     $("run-title").textContent = `Run #${r.id}`;
     const v = $("run-verdict");
-    v.textContent = r.status;
+    v.textContent = r.status[0].toUpperCase() + r.status.slice(1);
     v.dataset.status = r.status;
     $("run-msg").textContent = r.message;
-    $("run-sub").innerHTML =
-      `${esc(r.branch)} · <code>${esc(r.sha)}</code> · ${esc(r.author)} · ${esc(TRIGGER[r.trigger](r))} · ` +
-      `${esc(ago(r.startedAt))} · took ${esc(fmtSecs(durationOf(r)))}`;
-    // nothing to re-run on a green build
-    $("btn-rerun").disabled = !r.failed;
+    const facts = r.branch
+      ? `<code>${esc(r.sha)}</code> on ${esc(r.branch)} by ${esc(r.author)}, ${esc(TRIGGER[r.trigger](r))}, ${esc(ago(r.startedAt))}`
+      : r.startedAt ? esc(fmtDate(Date.parse(r.startedAt))) : "The file doesn't say when it ran.";
+    $("run-sub").innerHTML = facts;
+    $("btn-copy").disabled = !firstFailure(r);
   }
 
-  function renderMetrics() {
-    const r = currentRun;
-    const i = runIndex(r);
-    const total = r.passed + r.failed + r.skipped;
+  // Every measurement on one roll of chart paper: same runs across, one pen
+  // each, and a line through the run being read.
+  function channels() {
+    const r = currentRun, i = runIndex(r);
+    const before = F.runs[i - 1];
+    const done = (f) => F.runs.map((x) => (x.status === "cancelled" ? null : f(x)));
     const ran = r.passed + r.failed;
-    const rate = ran ? ((r.passed / ran) * 100).toFixed(1) : "0.0";
-    const prev = F.runs[i - 1];
-    const covDelta =
-      prev && prev.coverage != null && r.coverage != null
-        ? (r.coverage - prev.coverage).toFixed(1)
-        : null;
-    const durations = F.runs.map((x) => (x.status === "cancelled" ? null : durationOf(x)));
-    const coverages = F.runs.map((x) => x.coverage);
-    const rates = F.runs.map((x) => (x.status === "cancelled" ? null : (x.passed / (x.passed + x.failed)) * 100));
-
-    const cards = [
-      r.status === "cancelled"
-        ? { label: "pass rate", value: "—", cls: "", delta: `cancelled · ${total} total`, spark: spark(rates, i) }
-        : { label: "pass rate", value: `${rate}%`, cls: r.failed ? "is-warn" : "is-pass",
-            delta: `of ${ran} run · ${total} total`, spark: spark(rates, i) },
-      { label: "passed", value: r.passed, cls: "is-pass", delta: "" },
-      { label: "failed", value: r.failed, cls: r.failed ? "is-fail" : "", delta: r.failed ? "needs triage" : "none" },
-      { label: "skipped", value: r.skipped, cls: "", delta: r.status === "cancelled" ? "never ran" : "" },
-      { label: "duration", value: fmtSecs(durationOf(r)).replace(" ", ""), cls: "", delta: "wall clock", spark: spark(durations, i) },
-      { label: "coverage", value: r.coverage != null ? `${r.coverage}%` : "—", cls: "",
-        delta: covDelta != null ? `${covDelta >= 0 ? "+" : ""}${covDelta} pts` : "not collected",
-        deltaCls: covDelta == null ? "" : covDelta >= 0 ? "up" : "down", spark: spark(coverages, i) },
+    const total = ran + r.skipped;
+    const list = [
+      { key: "passed", label: "Passed", value: r.passed,
+        note: r.status === "cancelled" ? `before it was stopped` : ran ? `${((r.passed / ran) * 100).toFixed(1)}% of ${ran} run` : "nothing ran",
+        line: done((x) => (x.passed + x.failed ? (x.passed / (x.passed + x.failed)) * 100 : null)), unit: "%" },
+      { key: "failed", label: "Failed", value: r.failed, note: r.failed ? `of ${total} tests` : "", bars: F.runs.map((x) => x.failed) },
+      { key: "skipped", label: "Skipped", value: r.skipped, note: r.status === "cancelled" ? "never ran" : "", bars: done((x) => x.skipped) },
+      { key: "time", label: "Time", value: fmtSecs(durationOf(r)), note: "", line: done(durationOf), unit: "s" },
     ];
-
-    $("metrics").innerHTML = cards
-      .map(
-        (c) =>
-          `<div class="metric"><div class="m-label">${c.label}</div>` +
-          `<div class="m-value ${c.cls || ""}">${esc(c.value)}</div>` +
-          `<div class="m-delta ${c.deltaCls || ""}">${esc(c.delta)}</div>${c.spark || ""}</div>`
-      )
-      .join("");
-  }
-
-  /* ── results chart ──────────────────────────────────────────── */
-  function renderChart() {
-    const box = $("chart");
-    box.innerHTML = "";
-    const max = Math.max(...F.runs.map((r) => r.passed + r.failed + r.skipped));
-    F.runs.forEach((run) => {
-      const col = el("button", "bar-col" + (run === currentRun ? " is-current" : ""));
-      const total = run.passed + run.failed + run.skipped;
-      const label = `Run #${run.id}: ${run.passed} passed · ${run.failed} failed · ${run.skipped} skipped`;
-      col.title = label;
-      col.setAttribute("aria-label", label);
-      col.addEventListener("click", () => selectRun(run));
-      [["skip", run.skipped], ["fail", run.failed], ["pass", run.passed]].forEach(([k, v]) => {
-        if (!v) return;
-        const seg = el("div", `bar-seg bar-${k}`);
-        seg.style.height = `${(v / max) * 100}%`;
-        col.appendChild(seg);
-      });
-      col.style.minHeight = `${(total / max) * 100}%`;
-      box.appendChild(col);
-    });
-  }
-
-  /* ── coverage trend ─────────────────────────────────────────── */
-  // Sized to the card at render time (and again on resize) so the labels
-  // stay 10px instead of scaling with a viewBox.
-  function renderCoverage() {
-    const box = $("coverage");
-    const W = Math.max(240, box.clientWidth || 600), H = 150, L = 38, R = 12, T = 10, B = 22;
-    const vals = F.runs.map((r) => r.coverage);
-    const nums = vals.filter((v) => v != null);
-    const min = Math.floor(Math.min(...nums)) - 0.5;
-    const max = Math.ceil(Math.max(...nums)) + 0.5;
-    const x = (i) => L + (i / (vals.length - 1)) * (W - L - R);
-    const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
-
-    let grid = "";
-    for (let g = Math.ceil(min); g <= Math.floor(max); g++) {
-      grid += `<line class="cov-grid" x1="${L}" x2="${W - R}" y1="${y(g).toFixed(1)}" y2="${y(g).toFixed(1)}"/>` +
-        `<text class="cov-label" x="${L - 7}" y="${(y(g) + 3.5).toFixed(1)}" text-anchor="end">${g}%</text>`;
+    if (F.runs.some((x) => x.coverage != null)) {
+      const d = before && before.coverage != null && r.coverage != null ? r.coverage - before.coverage : null;
+      list.push({ key: "coverage", label: "Coverage", value: r.coverage != null ? `${r.coverage}%` : "None", unit: "%",
+        note: d == null ? (r.coverage == null ? "not collected" : "") : Math.abs(d) < 0.05 ? "no change" : `${d > 0 ? "up" : "down"} ${Math.abs(d).toFixed(1)} points`,
+        line: F.runs.map((x) => x.coverage) });
     }
-    let d = "", pen = false;
-    vals.forEach((v, i) => {
-      if (v == null) { pen = false; return; }
-      d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
-      pen = true;
-    });
-    const dots = F.runs.map((r, i) =>
-      r.coverage == null
-        ? `<line class="cov-gap" x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${T}" y2="${H - B}"><title>#${r.id} cancelled, no coverage</title></line>`
-        : `<circle class="cov-dot${r === currentRun ? " is-current" : ""}" cx="${x(i).toFixed(1)}" cy="${y(r.coverage).toFixed(1)}" r="3.5" data-run="${r.id}"><title>#${r.id} · ${r.coverage}%</title></circle>`
-    ).join("");
-    const first = nums[0], last = nums[nums.length - 1];
-    box.innerHTML =
-      `<svg class="cov" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" ` +
-      `aria-label="coverage went from ${first}% to ${last}% over the last ${F.runs.length} runs">` +
-      `${grid}<path class="cov-line" d="${d}"/>${dots}` +
-      `<text class="cov-label" x="${L}" y="${H - 6}">#${F.runs[0].id}</text>` +
-      `<text class="cov-label" x="${W - R}" y="${H - 6}" text-anchor="end">#${NEWEST.id}</text></svg>`;
-    $("coverage-note").textContent = `${first}% → ${last}% · ${(last - first >= 0 ? "+" : "")}${(last - first).toFixed(1)} pts`;
+    return list;
   }
 
-  /* ── suite tree ─────────────────────────────────────────────── */
+  const ROW = 58;
+  function renderPaper() {
+    const box = $("paper");
+    const n = F.runs.length;
+    const focused = document.activeElement && document.activeElement.dataset.pick;
+    box.innerHTML = channels().map((c) =>
+      `<div class="ch ch-${c.key}"><div class="ch-label">${c.label}</div><div class="ch-plot" data-key="${c.key}"></div>` +
+      `<div class="ch-read"><b>${esc(c.value)}</b><span>${esc(c.note)}</span></div></div>`).join("") +
+      `<div class="ch ch-axis"><div class="ch-label">Run</div><div class="ch-plot" data-key="axis"></div><div class="ch-read"></div></div>`;
+    const W = Math.max(120, box.querySelector(".ch-plot").clientWidth);
+    const step = W / n;
+    const x = (i) => (i + 0.5) * step;
+    const cur = runIndex(currentRun);
+    const now = `<rect class="now" x="${(cur * step).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${ROW}"/><path class="now-line" d="M${x(cur).toFixed(1)} 0V${ROW}"/>`;
+    channels().forEach((c) => {
+      let body = "";
+      if (c.bars) {
+        const max = Math.max(4, ...c.bars.map((v) => v || 0));
+        const w = Math.max(1.5, Math.min(14, step * 0.55));
+        c.bars.forEach((v, i) => {
+          if (!v) return;
+          const h = Math.max(2, (v / max) * (ROW - 18));
+          body += `<rect class="bar" x="${(x(i) - w / 2).toFixed(1)}" y="${(ROW - 2 - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/>`;
+          if (step > 24) body += `<text x="${x(i).toFixed(1)}" y="${(ROW - 6 - h).toFixed(1)}" text-anchor="middle">${v}</text>`;
+        });
+      } else {
+        const nums = c.line.filter((v) => v != null);
+        const lo = Math.min(...nums), hi = Math.max(...nums);
+        const y = (v) => (hi === lo ? ROW / 2 : 10 + (1 - (v - lo) / (hi - lo)) * (ROW - 20));
+        let d = "", pen = false;
+        c.line.forEach((v, i) => {
+          if (v == null) { pen = false; return; }
+          d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+          if (!pen && c.line[i + 1] == null) d += "h.1";
+          pen = true;
+        });
+        if (nums.length) body = `<path class="trace" d="${d}"/>`;
+        if (c.line[cur] != null) body += `<circle class="nib" cx="${x(cur).toFixed(1)}" cy="${y(c.line[cur]).toFixed(1)}" r="4"/>`;
+      }
+      box.querySelector(`[data-key="${c.key}"]`).innerHTML =
+        `<svg width="${W}" height="${ROW}" viewBox="0 0 ${W} ${ROW}" aria-hidden="true">${now}${body}</svg>`;
+    });
+    // the axis carries the buttons, tall enough to cover the whole chart
+    const every = Math.ceil(38 / step);
+    box.querySelector('[data-key="axis"]').innerHTML = F.runs.map((run, i) => {
+      const named = i === cur || ((n - 1 - i) % every === 0 && Math.abs(i - cur) * step >= 38);
+      const label = `Run #${run.id}: ${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped`;
+      return `<button class="pick${i === cur ? " is-now" : ""}" data-pick="${run.id}" tabindex="${i === cur ? 0 : -1}" title="${label}" aria-label="${label}"${i === cur ? ' aria-current="true"' : ""}>${named ? run.id : ""}</button>`;
+    }).join("");
+    if (focused) { const b = box.querySelector(".pick.is-now"); if (b) b.focus({ preventScroll: true }); }
+    const gap = F.runs.find((x) => x.status === "cancelled");
+    $("paper-note").textContent = n === 1 ? "One run so far. Open several files at once to see them side by side."
+      : "Pick a run anywhere on the chart." + (gap ? ` The gap is run #${gap.id}, which was cancelled.` : "");
+  }
+
   function visibleSuites(list) {
     if (suiteFilter === "failed") return list.filter((s) => s.failed > 0);
     if (suiteFilter === "slow") return list.slice().sort((a, b) => b.duration - a.duration).slice(0, 3);
@@ -461,18 +444,18 @@
     if (r.status === "cancelled") {
       $("suite-note").textContent = "";
       box.innerHTML =
-        `<div class="empty">Run #${r.id} was cancelled after ${esc(fmtSecs(durationOf(r)))}. ` +
-        `${r.passed} tests passed before it stopped; ${r.skipped} never ran.</div>`;
+        `<div class="empty">Run #${r.id} was stopped after ${esc(fmtSecs(durationOf(r)))}. ` +
+        `${r.passed} tests had passed and ${r.skipped} never ran.</div>`;
       return;
     }
 
     const all = suitesFor(r);
     const failing = all.filter((s) => s.failed).length;
-    $("suite-note").textContent = failing ? `· ${failing} failing` : "· all green";
+    $("suite-note").textContent = failing ? `${failing} of ${all.length} failing` : `all ${all.length} passing`;
     const list = visibleSuites(all);
 
     if (!list.length) {
-      box.innerHTML = '<div class="empty">No suites match this filter.</div>';
+      box.innerHTML = `<div class="empty">Nothing failed in run #${r.id}.</div>`;
       return;
     }
 
@@ -483,12 +466,9 @@
       const row = el("button", "suite-row");
       row.setAttribute("aria-expanded", String(open));
       row.innerHTML =
-        `<span class="caret" aria-hidden="true">›</span><span class="suite-name">${esc(suite.name)}</span>` +
-        `<span class="suite-counts">` +
-        `<span class="sc-pass" title="passed">${suite.passed}✓</span>` +
-        (suite.failed ? `<span class="sc-fail" title="failed">${suite.failed}✗</span>` : "") +
-        (suite.skipped ? `<span class="sc-skip" title="skipped">${suite.skipped}−</span>` : "") +
-        `</span><span class="suite-dur">${esc(fmtSecs(suite.duration))}</span>`;
+        `<span class="suite-name">${esc(suite.name)}</span>` +
+        `<span class="suite-counts">${suite.failed ? `<b class="t-fail">${suite.failed} failed</b>, ` : ""}${suite.passed} passed${suite.skipped ? `, ${suite.skipped} skipped` : ""}</span>` +
+        `<span class="suite-dur">${esc(fmtSecs(suite.duration))}</span>`;
       row.addEventListener("click", () => {
         const now = wrap.classList.toggle("is-open");
         row.setAttribute("aria-expanded", String(now));
@@ -500,7 +480,7 @@
         const picked = selectedCase && selectedCase.suite === suite.name && selectedCase.case.name === c.name;
         const cr = el("button", "case-row" + (c.status === "failed" ? " is-failed" : "") + (picked ? " is-picked" : ""));
         cr.innerHTML =
-          `<span class="case-dot cd-${esc(c.status.replace(" ", "-"))}" aria-hidden="true"></span>` +
+          mark(c.status) +
           `<span class="case-name">${esc(c.name)}</span>` +
           strip(c.history, i, false) +
           `<span class="case-dur">${esc(c.duration)}</span>`;
@@ -514,24 +494,22 @@
         cases.appendChild(cr);
       });
       const hidden = suite.total - suite.cases.length;
-      if (hidden > 0) cases.appendChild(el("div", "case-more", `+ ${hidden} more tests not listed in the fixtures`));
+      if (hidden > 0) cases.appendChild(el("div", "case-more", `and ${hidden} more that the sample doesn't list`));
       wrap.appendChild(cases);
       box.appendChild(wrap);
     });
   }
 
-  /* ── failure detail ─────────────────────────────────────────── */
   function historyLine(c, i) {
     const fails = [...c.history].filter((ch) => ch === "F").length;
     const ran = [...c.history].filter((ch) => ch === "P" || ch === "F").length;
     const firstFail = c.history.indexOf("F");
-    const { flips, pairs } = flipsOf(c.history);
+    const { flips } = flipsOf(c.history);
     const flaky = F.flaky.some((f) => f.test === c.name);
     const words = fails
-      ? `failed ${fails} of the last ${ran} runs · first seen #${F.runs[firstFail].id}` +
-        (flaky ? ` · tagged flaky, flips ${Math.round((flips / pairs) * 100)}%` : "")
-      : `passed every run it ran in`;
-    return `<div class="fail-hist">${strip(c.history, i, true)}<span class="dim">${esc(words)}</span></div>`;
+      ? `Failed ${fails} of ${ran} runs, first in #${F.runs[firstFail].id}.` + (flaky ? ` Changed its mind ${flips} times.` : "")
+      : ran ? "Passed every run it was in." : "Has never run.";
+    return `<div class="fail-hist">${strip(c.history, i, true)}<p>${esc(words)}</p></div>`;
   }
 
   function renderDetail() {
@@ -541,33 +519,20 @@
     if (!selectedCase) {
       $("detail-case").textContent = "";
       body.innerHTML = r.status === "cancelled"
-        ? `<div class="empty">Cancelled runs don't produce failure detail.</div>`
-        : `<div class="empty">No failures in run #${r.id}. Pick a run marked failed, or any test in the tree, to see its history.</div>`;
+        ? `<div class="empty">A cancelled run has no results to show.</div>`
+        : `<div class="empty">Nothing failed in run #${r.id}. Open a suite and pick a test to see how it has done.</div>`;
       return;
     }
     const { suite, case: c } = selectedCase;
-    const file = c.name.split(" › ")[0];
-    $("detail-case").textContent = `${suite}/${file}`;
-    if (c.status !== "failed" || !c.detail) {
-      body.innerHTML =
-        `<div class="fail-meta"><div><span class="k">test</span><span class="v">${esc(c.name)}</span></div>` +
-        `<div><span class="k">result</span><span class="v">${esc(c.status)}</span></div>` +
-        `<div><span class="k">duration</span><span class="v">${esc(c.duration)}</span></div></div>` +
-        historyLine(c, i) +
-        `<div class="empty">Nothing to show: this test ${c.status === "skipped" ? "was skipped" : "passed"} in run #${r.id}.</div>`;
-      return;
-    }
-    const d = c.detail;
-    body.innerHTML =
-      `<div class="fail-meta">` +
-      `<div><span class="k">assertion</span><span class="v">${esc(d.assertion)}</span></div>` +
-      `<div><span class="k">duration</span><span class="v">${esc(c.duration)}</span></div>` +
-      `<div><span class="k">retries</span><span class="v">${esc(d.retries)}</span></div>` +
-      `<div><span class="k">first seen</span><span class="v">run #${F.runs[c.history.indexOf("F")].id}</span></div>` +
-      `</div>` +
+    $("detail-case").textContent = suite;
+    const d = c.status === "failed" ? c.detail : null;
+    body.innerHTML = `<p class="test-name">${mark(c.status)}${esc(c.name)}</p>` +
+      (d ? `<p class="assertion">${esc(d.assertion)}</p>` : "") +
       historyLine(c, i) +
-      `<div class="code-block"><div class="cb-head">expected / received</div><pre>${diffHTML(d.diff)}</pre></div>` +
-      `<div class="code-block"><div class="cb-head">stack trace</div><pre>${esc(d.stack)}</pre></div>`;
+      `<p class="soft">${c.status === "failed" ? "Failed" : c.status === "skipped" ? "Skipped" : c.status === "passed" ? "Passed" : "Did not run"} in run #${r.id}` +
+      (c.status === "passed" || c.status === "failed" ? `, took ${esc(c.duration)}` : "") + (d && d.retries ? `, retries: ${esc(d.retries)}` : "") + ".</p>" +
+      (d && d.diff ? `<h4>Expected and received</h4><pre>${diffHTML(d.diff)}</pre>` : "") +
+      (d && d.stack ? `<h4>${d.diff ? "Where" : "What it printed"}</h4><pre>${d.diff ? esc(d.stack) : diffHTML(d.stack)}</pre>` : "");
   }
 
   function diffHTML(text) {
@@ -577,25 +542,25 @@
     }).join("\n");
   }
 
-  /* ── flaky tests ────────────────────────────────────────────── */
   function renderFlaky() {
     const i = runIndex(currentRun);
     const rows = F.flaky
       .map((f) => ({ ...f, case: findCase(f.suite, f.test) }))
       .map((f) => ({ ...f, rate: (({ flips, pairs }) => flips / pairs)(flipsOf(f.case.history)) }))
       .sort((a, b) => b.rate - a.rate);
-    $("flaky-body").innerHTML = rows
+    $("flaky-note").textContent = F.runsOwn ? "went back and forth between passing and failing" : "tagged by the team";
+    $("flaky-body").closest("table").classList.toggle("no-owner", !!F.runsOwn);
+    $("flaky-body").innerHTML = rows.length ? rows
       .map(
         (f) =>
-          `<tr><td>${esc(f.test.split(" › ")[1])}</td><td class="file">${esc(f.suite)}</td>` +
-          `<td class="num">${(f.rate * 100).toFixed(0)}%</td>` +
-          `<td class="num">${strip(f.case.history, i, true)}</td>` +
-          `<td class="file">${esc(f.owner)}</td></tr>`
+          `<tr><td><button class="link" data-suite="${esc(f.suite)}" data-test="${esc(f.test)}">${esc(f.test.split(" › ").pop())}</button></td><td class="file">${path(f.suite)}</td>` +
+          `<td class="num">${(f.rate * 100).toFixed(0)}% of runs</td>` +
+          `<td>${strip(f.case.history, i, true)}</td>` +
+          `<td class="owner">${esc(f.owner || "")}</td></tr>`
       )
-      .join("");
+      .join("") : `<tr><td colspan="5" class="empty">${F.runs.length < 3 ? "It takes at least three runs to tell." : "None. Every test that broke stayed broken until it was fixed."}</td></tr>`;
   }
 
-  /* ── run details drawer ─────────────────────────────────────── */
   function openDrawer() {
     const d = $("drawer");
     if (d.open) return;
@@ -604,79 +569,68 @@
     writeState();
   }
 
+  const facts = (rows) => `<table class="facts"><tbody>${rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join("")}</tbody></table>`;
+
   function renderDrawer() {
     const r = currentRun;
     const i = runIndex(r);
-    const prev = F.runs[i - 1];
+    const prev = F.runs.find((x) => x.id === compareWith) || F.runs[i - 1] || F.runs[i + 1];
+    const p = prev ? runIndex(prev) : -1;
     const dur = durationOf(r);
-    const start = Date.parse(r.startedAt);
+    const start = r.startedAt ? Date.parse(r.startedAt) : null;
     $("drawer-title").textContent = `Run #${r.id}`;
 
     const stages = r.stages.map((s, k) =>
-      `<span class="stage stage-${F.stageNames[k]}" style="flex-grow:${s || 0.001}" title="${F.stageNames[k]} ${fmtSecs(s)}"></span>`).join("");
-    const stageList = r.stages.map((s, k) =>
-      `<div><span class="k"><i class="stage-key stage-${F.stageNames[k]}"></i>${F.stageNames[k]}</span>` +
-      `<span class="v">${s ? fmtSecs(s) : (r.status === "cancelled" ? "did not run" : "0 s")}</span></div>`).join("");
-
+      `<span class="stage stage-${F.stageNames[k]}" style="flex-grow:${s || 0.001}" title="${F.stageNames[k]} ${fmtSecs(s)}">${s / dur > 0.12 ? F.stageNames[k] : ""}</span>`).join("");
     let changes = "";
     if (prev) {
       const delta = (k) => { const n = r[k] - prev[k]; return `${n >= 0 ? "+" : ""}${n}`; };
-      const cov = r.coverage != null && prev.coverage != null ? `${(r.coverage - prev.coverage) >= 0 ? "+" : ""}${(r.coverage - prev.coverage).toFixed(1)} pts` : "—";
+      const cov = r.coverage != null && prev.coverage != null ? `${(r.coverage - prev.coverage) >= 0 ? "+" : ""}${(r.coverage - prev.coverage).toFixed(1)} pts` : "none";
       const moved = [];
       F.suites.forEach((s) => s.cases.forEach((c) => {
-        const a = c.history[i - 1], b = c.history[i];
-        if (a !== b && a !== "-" && b !== "-") moved.push(`<div><span class="k">${esc(s.name)}</span><span class="v">${esc(c.name)} <b class="chg chg-${VERDICT[b]}">${VERDICT[a]} → ${VERDICT[b]}</b></span></div>`);
+        const a = c.history[p], b = c.history[i];
+        if (a !== b && a !== "-" && b !== "-") moved.push(`<li>${mark(VERDICT[a])}${mark(VERDICT[b])}<span>${esc(c.name)}<span class="soft"> ${VERDICT[a]}, now ${VERDICT[b]}</span></span></li>`);
       }));
       changes =
-        `<h3>Since #${prev.id}</h3>` +
-        `<div class="fail-meta drawer-grid">` +
-        `<div><span class="k">passed</span><span class="v">${delta("passed")}</span></div>` +
-        `<div><span class="k">failed</span><span class="v">${delta("failed")}</span></div>` +
-        `<div><span class="k">skipped</span><span class="v">${delta("skipped")}</span></div>` +
-        `<div><span class="k">coverage</span><span class="v">${cov}</span></div></div>` +
+        `<h3><label for="compare">Compared with</label> <select id="compare">${F.runs.slice().reverse().filter((x) => x !== r).map((x) => `<option value="${x.id}"${x === prev ? " selected" : ""}>#${x.id} ${esc(x.message.slice(0, 48))}</option>`).join("")}</select></h3>` +
+        facts([["Passed", delta("passed")], ["Failed", delta("failed")], ["Skipped", delta("skipped")], ...(r.coverage != null || prev.coverage != null ? [["Coverage", cov]] : [])]) +
         (moved.length
-          ? `<div class="changed">${moved.join("")}</div>`
-          : `<div class="empty">No listed test changed verdict between #${prev.id} and #${r.id}.</div>`);
+          ? `<ul class="changed">${moved.join("")}</ul>`
+          : `<p class="soft">No listed test came out differently in #${prev.id}.</p>`);
     }
 
     $("drawer-body").innerHTML =
-      `<p class="drawer-msg">${esc(r.message)}</p>` +
-      `<div class="fail-meta drawer-grid">` +
-      `<div><span class="k">commit</span><span class="v"><code>${esc(r.sha)}</code> on ${esc(r.branch)}</span></div>` +
-      `<div><span class="k">author</span><span class="v">${esc(r.author)}</span></div>` +
-      `<div><span class="k">trigger</span><span class="v">${esc(TRIGGER[r.trigger](r))}</span></div>` +
-      `<div><span class="k">result</span><span class="v">${esc(r.status)}</span></div>` +
-      `<div><span class="k">started</span><span class="v">${esc(fmtDate(start))}</span></div>` +
-      `<div><span class="k">finished</span><span class="v">${esc(fmtDate(start + dur * 1000))}</span></div>` +
-      `<div><span class="k">runner</span><span class="v">${esc(F.runner)}</span></div>` +
-      `<div><span class="k">coverage</span><span class="v">${r.coverage != null ? r.coverage + "%" : "not collected"}</span></div>` +
-      `</div>` +
-      `<h3>Stages <span class="dim">${esc(fmtSecs(dur))} total</span></h3>` +
-      `<div class="stages" role="img" aria-label="${r.stages.map((s, k) => `${F.stageNames[k]} ${fmtSecs(s)}`).join(", ")}">${stages}</div>` +
-      `<div class="fail-meta drawer-grid">${stageList}</div>` +
+      `<p class="run-msg">${esc(r.message)}</p>` +
+      facts([
+        ...(r.branch ? [["Commit", `<code>${esc(r.sha)}</code> on ${esc(r.branch)}`], ["Author", esc(r.author)], ["Started by", esc(TRIGGER[r.trigger](r))]] : []),
+        ["Result", esc(r.status)],
+        ...(start ? [["Started", esc(fmtDate(start))], ["Finished", esc(fmtDate(start + dur * 1000))]] : []),
+        ...(F.runsOwn ? [] : [["Runner", esc(F.runner)], ["Coverage", r.coverage != null ? r.coverage + "%" : "not collected"]]),
+      ]) +
+      `<h3>Time</h3>` +
+      (r.stages.length > 1 ? `<div class="stages" role="img" aria-label="${r.stages.map((s, k) => `${F.stageNames[k]} ${fmtSecs(s)}`).join(", ")}">${stages}</div>` : "") +
+      facts([...r.stages.map((s, k) => [F.stageNames[k], s ? fmtSecs(s) : r.status === "cancelled" ? "did not run" : "0 s"]), ...(r.stages.length > 1 ? [["Total", fmtSecs(dur)]] : [])]) +
       changes +
-      `<h3>Artifacts</h3>` +
-      `<div class="artifacts">` +
+      `<h3>Files</h3><div class="actions">` +
       `<button class="btn" id="art-log">run-${r.id}.log</button>` +
-      `<button class="btn" id="art-junit">junit-${r.id}.xml</button>` +
-      `<button class="btn" data-demo="Coverage reports aren't in the demo fixtures.">coverage/index.html</button>` +
-      `</div>`;
+      `<button class="btn" id="art-junit">junit-${r.id}.xml</button></div>`;
 
+    const pick = $("compare");
+    if (pick) pick.addEventListener("change", () => { compareWith = Number(pick.value); renderDrawer(); $("compare").focus(); });
     $("art-log").addEventListener("click", () => {
       download(`run-${r.id}.log`, runLog(r), "text/plain");
-      toast(`Downloaded run-${r.id}.log (built from fixtures)`);
+      notice(`Saved run-${r.id}.log`);
     });
     $("art-junit").addEventListener("click", () => {
       download(`junit-${r.id}.xml`, junitXML(r), "application/xml");
-      toast(`Downloaded junit-${r.id}.xml (built from fixtures)`);
+      notice(`Saved junit-${r.id}.xml`);
     });
-    $("drawer-body").querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", () => toast(b.dataset.demo)));
   }
 
   function runLog(run) {
     const lines = [
-      "# testbench demo: generated from fixture data, no real runner involved",
-      `run #${run.id}  ${run.status}  ${run.branch}@${run.sha}  by ${run.author}  (${fmtSecs(durationOf(run))})`,
+      ...(F.runsOwn ? [] : ["# testbench sample data, no real runner involved"]),
+      `run #${run.id}  ${run.status}  ${run.branch ? `${run.branch}@${run.sha}  by ${run.author}  ` : ""}(${fmtSecs(durationOf(run))})`,
       `# ${run.message}`,
       "",
     ];
@@ -701,13 +655,13 @@
     const x = (s) => String(s).replace(/[<>&"']/g, (c) =>
       ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" }[c]));
     const out = [`<?xml version="1.0" encoding="UTF-8"?>`,
-      `<!-- testbench demo: built from fixture data; ${run.status === "cancelled" ? "run was cancelled" : "listed cases are a sample of each suite"} -->`,
+      ...(F.runsOwn ? [] : [`<!-- testbench sample data; ${run.status === "cancelled" ? "run was cancelled" : "listed cases are a sample of each suite"} -->`]),
       `<testsuites name="run-${run.id}" tests="${run.passed + run.failed + run.skipped}" failures="${run.failed}" skipped="${run.skipped}" time="${durationOf(run)}">`];
     if (run.status !== "cancelled") {
       suitesFor(run).forEach((s) => {
         out.push(`  <testsuite name="${x(s.name)}" tests="${s.total}" failures="${s.failed}" skipped="${s.skipped}" time="${s.duration}">`);
         s.cases.forEach((c) => {
-          const open = `    <testcase classname="${x(s.name)}" name="${x(c.name)}" time="${parseCaseDuration(c.duration)}"`;
+          const open = `    <testcase classname="${x(s.name)}" name="${x(c.name)}" time="${c.seconds ? c.seconds[runIndex(run)] : parseCaseDuration(c.duration)}"`;
           if (c.status === "failed" && c.detail) {
             out.push(`${open}>`, `      <failure message="${x(c.detail.assertion)}">${x(c.detail.stack)}</failure>`, `    </testcase>`);
           } else if (c.status === "skipped") {
@@ -717,7 +671,7 @@
           }
         });
         const hidden = s.total - s.cases.length;
-        if (hidden > 0) out.push(`    <!-- ${hidden} more tests in ${x(s.name)} are not listed in the fixtures -->`);
+        if (hidden > 0) out.push(`    <!-- ${hidden} more tests in ${x(s.name)} are not in the sample -->`);
         out.push(`  </testsuite>`);
       });
     }
@@ -725,11 +679,12 @@
     return out.join("\n") + "\n";
   }
 
-  /* ── code quality ───────────────────────────────────────────── */
+  const inSet = (f, rs) => (rs.prefix ? f.rule.startsWith(rs.prefix) : f.set === rs.name);
+
   // Turning a rule set off hides its findings everywhere on the tab.
   function activeFindings() {
-    const on = F.rulesets.filter((rs) => rs.enabled).map((rs) => rs.prefix);
-    return F.findings.filter((f) => on.some((p) => f.rule.startsWith(p)));
+    const on = F.rulesets.filter((rs) => rs.enabled);
+    return F.findings.filter((f) => on.some((rs) => inSet(f, rs)));
   }
 
   function severityCounts(list) {
@@ -749,68 +704,57 @@
     const box = $("ruleset-list");
     box.innerHTML = "";
     F.rulesets.forEach((rs) => {
-      const n = F.findings.filter((f) => f.rule.startsWith(rs.prefix)).length;
-      const d = el("button", "rs-item" + (rs.enabled ? "" : " is-off"));
-      d.setAttribute("aria-pressed", String(rs.enabled));
+      const n = F.findings.filter((f) => inSet(f, rs)).length;
+      const d = el("label", "rs-item" + (rs.enabled ? "" : " is-off"));
       d.innerHTML =
-        `<span class="rs-name"><span class="rs-toggle" aria-hidden="true"></span>${esc(rs.name)}</span>` +
-        `<span class="rs-count">${rs.count} rules · ${n} hit${n === 1 ? "" : "s"}</span>`;
-      d.addEventListener("click", () => {
-        rs.enabled = !rs.enabled;
+        `<input type="checkbox"${rs.enabled ? " checked" : ""}><span class="rs-name">${esc(rs.name)}</span>` +
+        `<span class="rs-count">${n} ${n === 1 ? "finding" : "findings"}${rs.count ? ` from ${rs.count} rules` : ""}</span>`;
+      d.firstChild.addEventListener("change", (e) => {
+        rs.enabled = e.target.checked;
+        const at = F.rulesets.indexOf(rs);
         renderQuality();
+        $("ruleset-list").querySelectorAll("input")[at].focus();
       });
       box.appendChild(d);
     });
     const on = F.rulesets.filter((rs) => rs.enabled).length;
-    $("ruleset-count").textContent = `${on} of ${F.rulesets.length} sets enabled`;
+    $("ruleset-count").textContent = `${on} of ${F.rulesets.length} switched on`;
   }
 
   function renderQualityMetrics() {
     const counts = severityCounts(activeFindings());
     const s = F.scan;
     const v = $("q-verdict");
-    v.textContent = counts.blocker ? `${counts.blocker} blocking` : "nothing blocking";
-    v.classList.toggle("verdict-warn", counts.blocker > 0);
-    $("scan-sub").innerHTML =
-      `analysed ${s.files} files · ${s.lines.toLocaleString("en-US")} lines · scan took ${esc(s.took)} · commit <code>${esc(s.sha)}</code>`;
-    const cards = [
-      { label: "blockers", value: counts.blocker, cls: counts.blocker ? "is-fail" : "is-pass", delta: "must fix to merge" },
-      { label: "major", value: counts.major, cls: counts.major ? "is-warn" : "", delta: "fix this sprint" },
-      { label: "minor", value: counts.minor, cls: "", delta: "backlog" },
-      { label: "debt ratio", value: s.debt, cls: "", delta: s.debtTime },
-      { label: "duplication", value: s.duplication, cls: "", delta: `${s.duplicatedLines.toLocaleString("en-US")} lines` },
-      { label: "maintainability", value: s.maintainability, cls: "is-warn", delta: `was ${s.previousGrade} last scan` },
-    ];
-    $("q-metrics").innerHTML = cards
-      .map(
-        (c) =>
-          `<div class="metric"><div class="m-label">${c.label}</div>` +
-          `<div class="m-value ${c.cls}">${esc(c.value)}</div>` +
-          `<div class="m-delta">${esc(c.delta)}</div></div>`
-      )
-      .join("");
+    v.textContent = counts.blocker ? `${counts.blocker} blocking` : "Nothing blocking";
+    v.dataset.status = counts.blocker ? "failed" : "passed";
+    $("scan-sub").innerHTML = F.qualityOwn
+      ? `${F.findings.length} findings in ${new Set(F.findings.map((f) => f.file)).size} files`
+      : `${s.files} files, ${s.lines.toLocaleString("en-US")} lines, scanned in ${esc(s.took)} at <code>${esc(s.sha)}</code>`;
+    $("q-measures").innerHTML = F.qualityOwn ? "" : "<tbody>" + [
+      ["Debt", s.debt, s.debtTime.replace(/^est\. /, "about ")],
+      ["Copied code", s.duplication, `${s.duplicatedLines.toLocaleString("en-US")} lines`],
+      ["Maintainability", s.maintainability, `was ${s.previousGrade} at the last scan`],
+    ].map(([k, v, note]) => `<tr><th scope="row">${k}</th><td>${esc(v)}</td><td class="soft">${esc(note)}</td></tr>`).join("") + "</tbody>";
+    $("scatter-section").hidden = $("hotspot-section").hidden = !!F.qualityOwn;
+    $("q-top").classList.toggle("is-single", !!F.qualityOwn);
   }
 
   function renderSevBars() {
     const counts = severityCounts(activeFindings());
-    // an all-zero tab used to divide by zero and paint NaN widths
     const max = Math.max(1, ...Object.values(counts));
-    $("sev-bars").innerHTML = ["blocker", "major", "minor"]
-      .map(
-        (k) =>
-          `<div class="sev-row"><span class="sev-label">${k}</span>` +
-          `<span class="sev-track"><span class="sev-fill ${k}" style="width:${(counts[k] / max) * 100}%"></span></span>` +
-          `<span class="sev-num">${counts[k]}</span></div>`
-      )
-      .join("");
+    const what = { blocker: "fix before merging", major: "fix soon", minor: "when there is time" };
+    $("sev-bars").innerHTML = ["blocker", "major", "minor"].map((k) =>
+      `<div class="sev-row"><span class="sev-label sev-${k}">${k[0].toUpperCase() + k.slice(1)}</span><b>${counts[k]}</b>` +
+      `<span class="sev-track"><span class="sev-fill ${k}" style="width:${(counts[k] / max) * 100}%"></span></span><span class="soft">${what[k]}</span></div>`).join("");
   }
 
   function snippetHTML(f) {
-    const start = Math.max(1, f.line - 1);
-    return `<span class="sn-file">${esc(f.file)}:${f.line}</span>\n` + f.snippet.map((text, k) => {
+    if (!f.snippet) return "The report has no code for this one.";
+    const start = f.snippetFrom || Math.max(1, f.line - 1);
+    return f.snippet.map((text, k) => {
       const n = start + k;
       return `<span class="sn-line${n === f.line ? " is-hit" : ""}"><span class="sn-no">${n}</span>${esc(text) || " "}</span>`;
-    }).join("\n");
+    }).join("");
   }
 
   function renderFindings() {
@@ -825,20 +769,19 @@
             const i = F.findings.indexOf(f);
             const open = i === openFinding;
             return `<tr class="finding${open ? " is-open" : ""}" data-i="${i}">` +
-              `<td><span class="sev-tag sev-${f.sev}">${f.sev}</span></td>` +
+              `<td><span class="sev-${f.sev}">${f.sev[0].toUpperCase() + f.sev.slice(1)}</span></td>` +
               `<td><button class="finding-toggle" aria-expanded="${open}" aria-controls="snippet-${i}">${esc(f.rule)}</button></td>` +
               `<td>${esc(f.msg)}</td>` +
-              `<td class="file">${esc(f.file)}</td><td class="num">${f.line}</td></tr>` +
+              `<td class="file">${path(f.file)}</td><td class="num">${f.line || ""}</td></tr>` +
               (open
                 ? `<tr class="snippet-row" id="snippet-${i}"><td colspan="5"><pre class="snippet">${snippetHTML(f)}</pre></td></tr>`
                 : "");
           })
           .join("")
-      : `<tr><td colspan="5" class="empty-cell">No findings match from the enabled rule sets.</td></tr>`;
+      : `<tr><td colspan="5" class="empty">Nothing matches. Clear the search, pick All, or switch a rule set back on.</td></tr>`;
   }
 
-  // Real SARIF 2.1.0 built from whatever the table is showing, so the
-  // shape is ready for when findings come from an actual analyser.
+  // SARIF 2.1.0, with the findings of the rule sets that are on
   function sarif() {
     const list = activeFindings();
     const level = { blocker: "error", major: "warning", minor: "note" };
@@ -848,12 +791,12 @@
       runs: [{
         tool: { driver: { name: "testbench", informationUri: "https://github.com/JadenB9/testbench",
           rules: [...new Set(list.map((f) => f.rule))].map((id) => ({ id })) } },
-        properties: { note: "demo export generated from fixture data" },
+        ...(F.qualityOwn ? {} : { properties: { note: "sample data" } }),
         results: list.map((f) => ({
           ruleId: f.rule,
           level: level[f.sev],
           message: { text: f.msg },
-          locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line } } }],
+          locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, ...(f.line ? { region: { startLine: f.line } } : {}) } }],
         })),
       }],
     };
@@ -861,44 +804,49 @@
 
   function renderScatter() {
     const box = $("scatter");
-    box.querySelectorAll(".pt").forEach((n) => n.remove());
-    const maxX = Math.max(...F.files.map((f) => f.complexity)) + 2;
+    const W = Math.max(260, box.clientWidth), H = 260, L = 44, B = 40, T = 12, R = 14;
+    const maxX = Math.ceil((Math.max(...F.files.map((f) => f.complexity)) + 1) / 5) * 5;
+    const x = (v) => L + (v / maxX) * (W - L - R);
+    const y = (v) => T + (1 - v / 100) * (H - T - B);
+    let out = `<rect class="risk-zone" x="${x(14)}" y="${y(70)}" width="${x(maxX) - x(14)}" height="${y(0) - y(70)}"/>`;
+    for (let g = 0; g <= 100; g += 25) out += `<path class="grid" d="M${L} ${y(g)}H${W - R}"/><text x="${L - 8}" y="${y(g) + 4}" text-anchor="end">${g}</text>`;
+    for (let g = 0; g <= maxX; g += 5) out += `<path class="grid" d="M${x(g)} ${T}V${H - B}"/><text x="${x(g)}" y="${H - B + 17}" text-anchor="middle">${g}</text>`;
+    out += `<text x="${L}" y="${H - 5}">Complexity</text><text transform="translate(12 ${H - B}) rotate(-90)">Covered, %</text>`;
+    const risky = (p) => p.complexity > 14 && p.coverage < 70;
+    const taken = F.files.map((p) => ({ l: x(p.complexity) - 6, r: x(p.complexity) + 6, t: y(p.coverage) - 6, b: y(p.coverage) + 6 }));
     F.files.forEach((p) => {
-      const dot = el("span", "pt" + (p.complexity > 14 && p.coverage < 70 ? " is-risk" : ""));
-      dot.style.left = `${(p.complexity / maxX) * 100}%`;
-      dot.style.bottom = `${p.coverage}%`;
-      dot.title = `${p.file} · complexity ${p.complexity} · coverage ${p.coverage}%`;
-      box.appendChild(dot);
+      const px = x(p.complexity), py = y(p.coverage);
+      out += `<circle class="pt${risky(p) ? " is-risk" : ""}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5"><title>${esc(p.file)}: complexity ${p.complexity}, ${p.coverage}% covered</title></circle>`;
+      if (!risky(p)) return;
+      // the first free spot around the point; the tooltip has the rest
+      const name = p.file.split("/").pop();
+      const w = name.length * 6.6;
+      const spot = [[-9 - w, 4], [9, 4], [-w / 2, 19], [-w / 2, -10], [-9 - w, 17], [9, 17], [9, -9], [-9 - w, -9]]
+        .map(([dx, dy]) => ({ l: px + dx, r: px + dx + w, t: py + dy - 10, b: py + dy + 3, y: py + dy }))
+        .find((b) => b.r < W - 2 && b.l > L && b.b < H - B && !taken.some((t) => b.l < t.r && b.r > t.l && b.t < t.b && b.b > t.t));
+      if (!spot) return;
+      taken.push(spot);
+      out += `<text class="pt-name" x="${spot.l.toFixed(1)}" y="${spot.y.toFixed(1)}">${esc(name)}</text>`;
     });
+    box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Test coverage of each file against its complexity">${out}</svg>`;
   }
 
   function renderHotspots() {
-    const scored = F.files.map((f) => ({ ...f, score: f.churn * f.complexity }));
-    const max = Math.max(...scored.map((f) => f.score));
-    $("hotspots").innerHTML = scored
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((h) => {
-        const risk = h.score / max;
-        return `<div class="hotspot"><span class="hs-file">${esc(h.file)}</span>` +
-          `<span class="hs-bar-track" title="risk ${Math.round(risk * 100)}%"><span class="hs-bar ${risk > 0.5 ? "high" : ""}" style="width:${risk * 100}%"></span></span>` +
-          `<span class="hs-stat">cx ${h.complexity} · ch ${h.churn}</span>` +
-          `<span class="hs-stat">${h.coverage}% cov</span></div>`;
-      })
-      .join("");
+    const scored = F.files.map((f) => ({ ...f, score: f.churn * f.complexity })).sort((a, b) => b.score - a.score).slice(0, 8);
+    $("hotspots").innerHTML = scored.map((h) =>
+      `<tr><td class="file">${path(h.file)}</td><td class="risk"><span class="hs-bar" style="width:${(h.score / scored[0].score) * 100}%"></span></td>` +
+      `<td class="num">${h.churn}</td><td class="num">${h.complexity}</td><td class="num">${h.coverage}%</td></tr>`).join("");
   }
 
-  /* ── filters & buttons ──────────────────────────────────────── */
   function chips(groupId, onPick) {
     const group = $(groupId);
-    const all = group.querySelectorAll(".chip");
+    const all = group.querySelectorAll("button");
     const set = (value) => all.forEach((c) => {
       const on = c.dataset.value === value;
-      c.classList.toggle("is-active", on);
       c.setAttribute("aria-pressed", String(on));
     });
     group.addEventListener("click", (e) => {
-      const chip = e.target.closest(".chip");
+      const chip = e.target.closest("button");
       if (!chip) return;
       set(chip.dataset.value);
       onPick(chip.dataset.value);
@@ -906,10 +854,20 @@
     return set;
   }
 
+  let setRunChip, setSuiteChip, setSevChip;
+
+  function setFilters() {
+    runFilter = suiteFilter = sevFilter = "all";
+    runQuery = findingQuery = $("run-search").value = $("finding-search").value = "";
+    setRunChip("all");
+    setSuiteChip("all");
+    setSevChip("all");
+  }
+
   function initFilters() {
-    const setRunChip = chips("run-filter", (v) => { runFilter = v; renderRuns(); writeState(); });
-    const setSuiteChip = chips("suite-filter", (v) => { suiteFilter = v; renderTree(); writeState(); });
-    const setSevChip = chips("finding-filter", (v) => { sevFilter = v; renderFindings(); writeState(); });
+    setRunChip = chips("run-filter", (v) => { runFilter = v; renderRuns(); writeState(); });
+    setSuiteChip = chips("suite-filter", (v) => { suiteFilter = v; renderTree(); writeState(); });
+    setSevChip = chips("finding-filter", (v) => { sevFilter = v; renderFindings(); writeState(); });
     setRunChip(runFilter);
     setSuiteChip(suiteFilter);
     setSevChip(sevFilter);
@@ -921,12 +879,15 @@
     fs.value = findingQuery;
     fs.addEventListener("input", () => { findingQuery = fs.value; renderFindings(); writeState(); });
 
-    // Buttons for features that need a real backend say so instead of doing nothing.
-    document.querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", () => toast(b.dataset.demo)));
-
     $("btn-log").addEventListener("click", () => {
       download(`run-${currentRun.id}.log`, runLog(currentRun), "text/plain");
-      toast(`Downloaded run-${currentRun.id}.log (built from fixtures)`);
+      notice(`Saved run-${currentRun.id}.log`);
+    });
+    $("btn-copy").addEventListener("click", () => {
+      const names = suitesFor(currentRun).flatMap((s) => s.cases.filter((c) => c.status === "failed").map((c) => `${s.name}: ${c.name}`));
+      navigator.clipboard.writeText(names.join("\n")).then(
+        () => notice(`Copied ${names.length} ${names.length === 1 ? "name" : "names"}`),
+        () => notice("The browser didn't allow copying. The log has the same list."));
     });
     $("btn-details").addEventListener("click", openDrawer);
     $("drawer-close").addEventListener("click", () => $("drawer").close());
@@ -939,7 +900,7 @@
 
     $("btn-sarif").addEventListener("click", () => {
       download("testbench.sarif", JSON.stringify(sarif(), null, 2), "application/sarif+json");
-      toast(`Exported ${activeFindings().length} findings as SARIF 2.1.0`);
+      notice(`Saved ${activeFindings().length} findings as testbench.sarif`);
     });
 
     $("findings-body").addEventListener("click", (e) => {
@@ -952,28 +913,40 @@
       if (btn && e.target.closest(".finding-toggle")) btn.focus();
     });
 
-    $("coverage").addEventListener("click", (e) => {
-      const dot = e.target.closest(".cov-dot");
-      if (!dot) return;
-      const run = F.runs.find((r) => String(r.id) === dot.dataset.run);
-      if (run) selectRun(run);
+    // A click anywhere on the paper picks the run in that column
+    $("paper").addEventListener("click", (e) => {
+      const plot = $("paper").querySelector(".ch-plot").getBoundingClientRect();
+      if (e.clientX < plot.left || e.clientX >= plot.right) return;
+      selectRun(F.runs[Math.min(F.runs.length - 1, Math.floor(((e.clientX - plot.left) / plot.width) * F.runs.length))]);
     });
-
-    const repo = $("repo-select");
-    const first = repo.value;
-    repo.addEventListener("change", () => {
-      toast(`Fixtures only cover ${first}; ${repo.value} would load from the API.`);
-      repo.value = first;
+    $("paper").addEventListener("keydown", (e) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      const next = d && e.target.dataset.pick && F.runs[runIndex(currentRun) + d];
+      if (next) { e.preventDefault(); selectRun(next); }
+    });
+    $("flaky-body").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-test]");
+      if (!b) return;
+      selectedCase = { suite: b.dataset.suite, case: withStatus(findCase(b.dataset.suite, b.dataset.test), currentRun) };
+      renderTree();
+      renderDetail();
+      writeState();
+      $("detail-body").scrollIntoView({ block: "center" });
     });
 
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(renderCoverage, 120);
+      resizeTimer = setTimeout(renderSized, 120);
     });
   }
 
-  /* ── keyboard ───────────────────────────────────────────────── */
+  // Charts are drawn to fit, so they wait until their tab is showing
+  function renderSized() {
+    if (activeTab === "runs") renderPaper();
+    else if (!F.qualityOwn) renderScatter();
+  }
+
   function stepRun(delta, focusItem) {
     const list = visibleRuns();
     const next = list[list.indexOf(currentRun) + delta];
@@ -990,7 +963,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
-      const typing = t && ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName);
+      const typing = t && ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName) && t.type !== "checkbox";
       if (typing) {
         if (e.key === "Escape") t.blur();
         return;
@@ -1007,22 +980,105 @@
         case "i": if (activeTab === "runs") openDrawer(); break;
         case "/": e.preventDefault(); (activeTab === "runs" ? $("run-search") : $("finding-search")).focus(); break;
         case "t": toggleTheme(); break;
+        case "o": $("file-input").click(); break;
         case "?": $("help").showModal(); break;
         default: return;
       }
     });
   }
 
-  /* ── boot ───────────────────────────────────────────────────── */
+  const STORE = "testbench.reports";
+
+  // Opened reports replace the sample on the tab they belong to
+  function use(own) {
+    F = { ...SAMPLE };
+    if (own.runs) Object.assign(F, { runs: own.runs.runs, suites: own.runs.suites, flaky: own.runs.flaky, stageNames: own.runs.stageNames, runsOwn: own.runs.files });
+    if (own.quality) Object.assign(F, { rulesets: own.quality.rulesets, findings: own.quality.findings, qualityOwn: own.quality.files });
+    openFinding = -1;
+    compareWith = null;
+  }
+
+  function renderSource() {
+    const files = activeTab === "runs" ? F.runsOwn : F.qualityOwn;
+    $("source-text").textContent = files
+      ? (files.length === 1 ? `Showing ${files[0]}.` : `Showing ${files.length} files of yours.`) + " Nothing was uploaded."
+      : activeTab === "runs"
+        ? "These runs are made up, for a project that doesn't exist. Open JUnit XML files to see your own, one file per run."
+        : "These findings are made up, for a project that doesn't exist. Open a SARIF file to see your own.";
+    $("btn-sample").hidden = !F.runsOwn && !F.qualityOwn;
+    const onMain = $("run-filter").querySelector('[data-value="main"]');
+    onMain.hidden = !!F.runsOwn;
+  }
+
+  function renderAll() {
+    renderSource();
+    renderRunsTab();
+    renderQuality();
+    renderHotspots();
+    renderSized();
+  }
+
+  let own = {};
+  try { own = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { own = {}; }
+
+  async function openFiles(list) {
+    const files = await Promise.all([...list].map(async (f) => ({ name: f.name, text: await f.text() })));
+    if (!files.length) return;
+    const got = window.Reports.readReports(files);
+    const box = $("problems");
+    box.textContent = got.problems.join(" ");
+    box.hidden = !got.problems.length;
+    if (!got.runs && !got.quality) return;
+    own = { runs: got.runs || own.runs, quality: got.quality || own.quality };
+    let kept = true;
+    try { localStorage.setItem(STORE, JSON.stringify(own)); } catch (e) { kept = false; localStorage.removeItem(STORE); }
+    use(own);
+    setFilters();
+    selectRunQuietly(newest());
+    if (!got.runs) activeTab = "quality";
+    else if (activeTab === "quality" && !got.quality) activeTab = "runs";
+    showTab(activeTab);
+    renderAll();
+    if (!kept) notice("Too big to remember, so open the files again next time.");
+  }
+
+  function selectRunQuietly(run) {
+    currentRun = run;
+    selectedCase = firstFailure(run);
+  }
+
+  function initSource() {
+    $("btn-open").addEventListener("click", () => $("file-input").click());
+    $("file-input").addEventListener("change", (e) => { openFiles(e.target.files); e.target.value = ""; });
+    $("btn-sample").addEventListener("click", () => {
+      own = {};
+      try { localStorage.removeItem(STORE); } catch (e) { /* storage off */ }
+      $("problems").hidden = true;
+      use(own);
+      setFilters();
+      selectRunQuietly(newest());
+      showTab(activeTab);
+      renderAll();
+      $("btn-open").focus();
+    });
+    document.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+    document.addEventListener("drop", (e) => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      openFiles(e.dataTransfer.files);
+    });
+  }
+
+  try { use(own); if (!newest()) throw new Error("empty"); } catch (e) { own = {}; use(own); }
+  currentRun = newest();
   initTheme();
   initTabs();
   const wantDrawer = readState();
   initFilters();
+  initSource();
   initKeys();
   showTab(activeTab);
-  renderRunsTab();
-  renderQuality();
-  renderScatter();
-  renderHotspots();
+  renderAll();
   if (wantDrawer) openDrawer();
+  if (document.fonts) document.fonts.ready.then(renderSized);
 })();
