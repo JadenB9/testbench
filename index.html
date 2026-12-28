@@ -22,6 +22,7 @@
 })();
 </script>
 <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./css/icons.css?v=1">
 <link rel="stylesheet" href="./css/testbench.css?v=4">
 </head>
 <body>
@@ -29,19 +30,19 @@
 <header class="top">
   <h1 class="name">testbench</h1>
   <div class="tabs" role="tablist" aria-label="Views">
-    <button class="tab" id="tab-runs" data-tab="runs" role="tab" aria-controls="pane-runs">Test runs</button>
-    <button class="tab" id="tab-quality" data-tab="quality" role="tab" aria-controls="pane-quality">Code quality</button>
+    <button data-icon="done" class="tab" id="tab-runs" data-tab="runs" role="tab" aria-controls="pane-runs">Test runs</button>
+    <button data-icon="code" class="tab" id="tab-quality" data-tab="quality" role="tab" aria-controls="pane-quality">Code quality</button>
   </div>
   <div class="top-right">
-    <button class="link" id="btn-help" type="button" aria-haspopup="dialog">Keys</button>
+    <button data-icon="keyboard" class="link" id="btn-help" type="button" aria-haspopup="dialog">Keys</button>
     <button class="link" id="theme-toggle" type="button">Light</button>
   </div>
 </header>
 
 <div class="source">
   <p id="source-text"></p>
-  <button class="btn" id="btn-open" type="button">Open your results</button>
-  <button class="link" id="btn-sample" type="button" hidden>Back to the sample</button>
+  <button data-icon="folder" class="btn" id="btn-open" type="button">Open your results</button>
+  <button data-icon="left" class="link" id="btn-sample" type="button" hidden>Back to the sample</button>
   <input id="file-input" type="file" multiple accept=".xml,.json,.sarif,text/xml,application/xml,application/json" hidden>
 </div>
 <p class="problems" id="problems" role="alert" hidden></p>
@@ -66,9 +67,9 @@
       <p class="run-msg" id="run-msg"></p>
       <p class="run-sub" id="run-sub"></p>
       <div class="actions">
-        <button class="btn" id="btn-details" aria-haspopup="dialog">Details</button>
-        <button class="btn" id="btn-log">Download log</button>
-        <button class="btn" id="btn-copy">Copy failed test names</button>
+        <button data-icon="list" class="btn" id="btn-details" aria-haspopup="dialog">Details</button>
+        <button data-icon="download" class="btn" id="btn-log">Download log</button>
+        <button data-icon="copy" class="btn" id="btn-copy">Copy failed test names</button>
       </div>
     </section>
 
@@ -118,7 +119,7 @@
     <section class="run-head">
       <h2>Code quality <span class="stamp" id="q-verdict"></span></h2>
       <p class="run-sub" id="scan-sub"></p>
-      <div class="actions"><button class="btn" id="btn-sarif">Download as SARIF</button></div>
+      <div class="actions"><button data-icon="download" class="btn" id="btn-sarif">Download as SARIF</button></div>
     </section>
 
     <div class="split split-q" id="q-top">
