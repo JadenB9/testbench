@@ -48,7 +48,7 @@ css/testbench.css       light and dark
 js/fixtures.js          the sample data
 js/reports.js           reads JUnit XML and SARIF into the same shape
 js/testbench.js         drawing and interaction
-fonts/                  B612 and B612 Mono, Latin subsets
+fonts/                  IBM Plex Sans, Space Grotesk and JetBrains Mono
 test/                   the sample agrees with itself; the readers read
 ```
 
@@ -77,4 +77,4 @@ run instead (see `js/reports.js`).
 
 ## Licence
 
-MIT. B612 is by the B612 Project Authors, under the SIL Open Font License 1.1.
+MIT. IBM Plex Sans, Space Grotesk and JetBrains Mono are under the SIL Open Font License 1.1, see `fonts/OFL.txt`.

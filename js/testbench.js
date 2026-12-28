@@ -32,7 +32,7 @@
   // Same contract as the rest of j4den.com: data-theme="light" on <html>
   // for light, no attribute for dark, the choice saved as localStorage.theme.
   // The inline script in <head> already applied it before paint.
-  const THEME_COLOR = { dark: "#1a1d1b", light: "#e9ece8" };
+  const THEME_COLOR = { dark: "#0a0a0a", light: "#ffffff" };
 
   function currentTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -349,8 +349,8 @@
     $("btn-copy").disabled = !firstFailure(r);
   }
 
-  // Every measurement on one roll of chart paper: same runs across, one pen
-  // each, and a line through the run being read.
+  // Every measurement in a row of its own, the same runs across, and a line
+  // through the run being read.
   function channels() {
     const r = currentRun, i = runIndex(r);
     const before = F.runs[i - 1];
@@ -381,13 +381,13 @@
     const focused = document.activeElement && document.activeElement.dataset.pick;
     box.innerHTML = channels().map((c) =>
       `<div class="ch ch-${c.key}"><div class="ch-label">${c.label}</div><div class="ch-plot" data-key="${c.key}"></div>` +
-      `<div class="ch-read"><b>${esc(c.value)}</b><span>${esc(c.note)}</span></div></div>`).join("") +
+      `<div class="ch-read"><b${c.value ? "" : ' class="none"'}>${esc(c.value)}</b><span>${esc(c.note)}</span></div></div>`).join("") +
       `<div class="ch ch-axis"><div class="ch-label">Run</div><div class="ch-plot" data-key="axis"></div><div class="ch-read"></div></div>`;
     const W = Math.max(120, box.querySelector(".ch-plot").clientWidth);
     const step = W / n;
     const x = (i) => (i + 0.5) * step;
     const cur = runIndex(currentRun);
-    const now = `<rect class="now" x="${(cur * step).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${ROW}"/><path class="now-line" d="M${x(cur).toFixed(1)} 0V${ROW}"/>`;
+    const now = `<rect class="now" x="${(cur * step).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${ROW}"/>`;
     channels().forEach((c) => {
       let body = "";
       if (c.bars) {
@@ -402,6 +402,7 @@
       } else {
         const nums = c.line.filter((v) => v != null);
         const lo = Math.min(...nums), hi = Math.max(...nums);
+        body = `<path class="now-line" d="M${x(cur).toFixed(1)} 0V${ROW}"/>`;
         const y = (v) => (hi === lo ? ROW / 2 : 10 + (1 - (v - lo) / (hi - lo)) * (ROW - 20));
         let d = "", pen = false;
         c.line.forEach((v, i) => {
@@ -410,7 +411,7 @@
           if (!pen && c.line[i + 1] == null) d += "h.1";
           pen = true;
         });
-        if (nums.length) body = `<path class="trace" d="${d}"/>`;
+        if (nums.length) body += `<path class="trace" d="${d}"/>`;
         if (c.line[cur] != null) body += `<circle class="nib" cx="${x(cur).toFixed(1)}" cy="${y(c.line[cur]).toFixed(1)}" r="4"/>`;
       }
       box.querySelector(`[data-key="${c.key}"]`).innerHTML =
@@ -820,7 +821,7 @@
       if (!risky(p)) return;
       // the first free spot around the point; the tooltip has the rest
       const name = p.file.split("/").pop();
-      const w = name.length * 6.6;
+      const w = name.length * 7.3;
       const spot = [[-9 - w, 4], [9, 4], [-w / 2, 19], [-w / 2, -10], [-9 - w, 17], [9, 17], [9, -9], [-9 - w, -9]]
         .map(([dx, dy]) => ({ l: px + dx, r: px + dx + w, t: py + dy - 10, b: py + dy + 3, y: py + dy }))
         .find((b) => b.r < W - 2 && b.l > L && b.b < H - B && !taken.some((t) => b.l < t.r && b.r > t.l && b.t < t.b && b.b > t.t));

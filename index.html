@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>testbench: test runs and code quality</title>
 <meta name="description" content="A bench for test results. Twenty sample runs on one chart, or open your own JUnit XML and SARIF files; they are read in your browser and not uploaded.">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a1d1b">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9ece8">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23fbfcf9'/><path d='M0 8h32M0 16h32M0 24h32M8 0v32M16 0v32M24 0v32' stroke='%23c4dac6'/><path d='M2 20h8l3-12 5 18 3-9h9' fill='none' stroke='%23b8281a' stroke-width='2.5' stroke-linejoin='round'/></svg>">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230a0a0a'/><path d='M7 10v16M13 6v20M25 6v20' stroke='%235fbf6a' stroke-width='4'/><path d='M19 14v12' stroke='%23f0705f' stroke-width='4'/></svg>">
 <script>
 // The site's theme rule, before paint: a saved choice wins, otherwise the
 // device decides. Dark carries no attribute.
@@ -21,8 +21,8 @@
   } catch (e) { /* storage off */ }
 })();
 </script>
-<link rel="preload" href="./fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./css/testbench.css?v=2">
+<link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./css/testbench.css?v=4">
 </head>
 <body>
 
@@ -72,8 +72,8 @@
       </div>
     </section>
 
-    <section class="recorder" aria-label="All runs on one chart">
-      <div class="paper" id="paper"></div>
+    <section aria-label="All runs on one chart">
+      <div class="chart" id="paper"></div>
       <p class="caption" id="paper-note"></p>
     </section>
 
@@ -99,7 +99,7 @@
       <div class="section-head"><h3>Flaky tests</h3><span class="soft" id="flaky-note"></span></div>
       <div class="table-wrap">
         <table class="flaky">
-          <thead><tr><th>Test</th><th>Suite</th><th class="num">Changed its mind</th><th>Every run</th><th class="owner">Owner</th></tr></thead>
+          <thead><tr><th>Test</th><th>Suite</th><th class="num">Changed result</th><th>Every run</th><th class="owner">Owner</th></tr></thead>
           <tbody id="flaky-body"></tbody>
         </table>
       </div>
@@ -191,6 +191,6 @@
 
 <script src="./js/fixtures.js?v=2"></script>
 <script src="./js/reports.js?v=2"></script>
-<script src="./js/testbench.js?v=2"></script>
+<script src="./js/testbench.js?v=3"></script>
 </body>
 </html>
