@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="darkreader-lock">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>testbench: test runs and code quality</title>
-<meta name="description" content="A bench for test results. Twenty sample runs on one chart, or open your own JUnit XML and SARIF files; they are read in your browser and not uploaded.">
+<title>testbench: do my projects still pass?</title>
+<meta name="description" content="Every project of mine that has tests on GitHub, on one page: which ones pass, which one broke, at what step and since when. It also opens JUnit XML and SARIF files of your own.">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181a1b">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230a0a0a'/><path d='M7 10v16M13 6v20M25 6v20' stroke='%235fbf6a' stroke-width='4'/><path d='M19 14v12' stroke='%23f0705f' stroke-width='4'/></svg>">
@@ -15,19 +16,18 @@
   try {
     var saved = localStorage.getItem('theme');
     if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
-    if (localStorage.getItem('shade') === 'black') document.documentElement.setAttribute('data-shade', 'black');
   } catch (e) { /* storage off */ }
 })();
 </script>
 <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./css/icons.css?v=1">
-<link rel="stylesheet" href="./css/testbench.css?v=7">
+<link rel="stylesheet" href="./css/icons.css?v=2">
+<link rel="stylesheet" href="./css/testbench.css?v=9">
 </head>
 <body>
 
 <header class="top">
-  <h1 class="name">testbench</h1>
-  <div class="tabs" role="tablist" aria-label="Views">
+  <h1 class="name"><a href="./" id="home">testbench</a></h1>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Views" hidden>
     <button data-icon="done" class="tab" id="tab-runs" data-tab="runs" role="tab" aria-controls="pane-runs">Test runs</button>
     <button data-icon="code" class="tab" id="tab-quality" data-tab="quality" role="tab" aria-controls="pane-quality">Code quality</button>
   </div>
@@ -37,15 +37,50 @@
   </div>
 </header>
 
-<div class="source">
-  <p id="source-text"></p>
-  <button data-icon="folder" class="btn" id="btn-open" type="button">Open your results</button>
-  <button data-icon="left" class="link" id="btn-sample" type="button" hidden>Back to the sample</button>
-  <input id="file-input" type="file" multiple accept=".xml,.json,.sarif,text/xml,application/xml,application/json" hidden>
-</div>
+<section class="place" id="place" aria-label="What is open" hidden>
+  <a data-icon="left" class="btn" id="btn-back" href="./">All projects</a>
+  <div class="place-what">
+    <h2 id="place-name" tabindex="-1" hidden></h2>
+    <p id="place-text"></p>
+  </div>
+  <div class="place-acts">
+    <button data-icon="refresh" class="btn" id="btn-check" type="button">Check now</button>
+    <a data-icon="out" class="btn" id="link-page" target="_blank" rel="noopener">Open it</a>
+    <a data-icon="code" class="btn" id="link-repo" target="_blank" rel="noopener">GitHub</a>
+    <button data-icon="folder" class="btn" id="btn-open" type="button">Open your results</button>
+    <button data-icon="remove" class="btn" id="btn-forget" type="button">Forget these files</button>
+  </div>
+  <p class="place-note" id="place-note" role="status"></p>
+</section>
+<input id="file-input" type="file" multiple accept=".xml,.json,.sarif,text/xml,application/xml,application/json" aria-label="Your result files" hidden>
 <p class="problems" id="problems" role="alert" hidden></p>
 
-<main class="pane" id="pane-runs" data-pane="runs" role="tabpanel" aria-labelledby="tab-runs">
+<main class="board" id="pane-board">
+  <section class="board-head" aria-live="polite">
+    <h2 id="verdict" tabindex="-1">Reading the results</h2>
+    <p class="soft" id="board-sub"></p>
+  </section>
+  <p class="problems" id="board-old" hidden></p>
+  <div id="board-body" hidden>
+    <div class="board-tools">
+      <div class="choice" id="project-filter" role="group" aria-label="Which projects">
+        <button data-value="all">All <span class="count" id="count-all"></span></button>
+        <button data-value="failing">Failing <span class="count" id="count-failing"></span></button>
+        <button data-value="updates">Updates waiting <span class="count" id="count-updates"></span></button>
+      </div>
+      <input class="search" id="project-search" type="search" placeholder="Find a project" aria-label="Find a project by name" autocomplete="off" autocapitalize="none" autocorrect="off" enterkeyhint="search" spellcheck="false">
+    </div>
+    <table class="projects" role="table">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Project</th><th role="columnheader" scope="col" class="num">Last 30 runs</th><th role="columnheader" scope="colgroup" colspan="2">Last run</th><th role="columnheader" scope="col" class="num">Takes</th><th role="columnheader" scope="col" class="p-updates">Updates waiting</th></tr></thead>
+      <tbody role="rowgroup" id="projects-body"></tbody>
+    </table>
+    <p class="caption" id="board-note">One mark for each run, the newest on the right. Tall and red failed, and pale ones ran on a branch.</p>
+  </div>
+  <p class="board-more">Have JUnit XML or SARIF files of your own? <button class="link" id="btn-open-board" type="button">Open your results</button><span id="stored" hidden>, <a href="?files=1">go back to the ones you opened</a></span> or <a href="?sample=1">look at a sample</a>.</p>
+</main>
+
+
+<main class="pane" id="pane-runs" data-pane="runs" hidden>
   <aside class="rail" aria-label="Runs">
     <div class="rail-tools">
       <input class="search" id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by number, commit, branch, author or message" autocomplete="off" autocapitalize="none" autocorrect="off" enterkeyhint="search" spellcheck="false">
@@ -64,11 +99,18 @@
       <h2><span id="run-title"></span> <span class="stamp" id="run-verdict"></span></h2>
       <p class="run-msg" id="run-msg"></p>
       <p class="run-sub" id="run-sub"></p>
+      <p class="run-note" id="run-note" hidden></p>
       <div class="actions">
         <button data-icon="list" class="btn" id="btn-details" aria-haspopup="dialog">Details</button>
+        <a data-icon="code" class="btn" id="link-run" target="_blank" rel="noopener">This run on GitHub</a>
         <button data-icon="download" class="btn" id="btn-log">Download log</button>
         <button data-icon="copy" class="btn" id="btn-copy">Copy failed test names</button>
       </div>
+    </section>
+
+    <section id="updates-section" hidden>
+      <div class="section-head"><h3>Updates waiting</h3><span class="soft" id="updates-note"></span></div>
+      <ul class="updates" id="updates"></ul>
     </section>
 
     <section aria-label="All runs on one chart">
@@ -80,7 +122,7 @@
     <div class="split">
       <section>
         <div class="section-head">
-          <h3>Suites</h3><span class="soft" id="suite-note"></span>
+          <h3 id="suites-title">Suites</h3><span class="soft" id="suite-note"></span>
           <div class="choice" id="suite-filter" role="group" aria-label="Which suites">
             <button data-value="all">All</button>
             <button data-value="failed">Failed</button>
@@ -90,16 +132,16 @@
         <div class="tree" id="tree"></div>
       </section>
       <section>
-        <div class="section-head"><h3>Test</h3><span class="soft" id="detail-case"></span></div>
+        <div class="section-head"><h3 id="detail-title">Test</h3><span class="soft" id="detail-case"></span></div>
         <div id="detail-body" aria-live="polite"></div>
       </section>
     </div>
 
     <section>
-      <div class="section-head"><h3>Flaky tests</h3><span class="soft" id="flaky-note"></span></div>
+      <div class="section-head"><h3 id="flaky-title">Flaky tests</h3><span class="soft" id="flaky-note"></span></div>
       <div class="table-wrap">
         <table class="flaky">
-          <thead><tr><th>Test</th><th>Suite</th><th class="num">Changed result</th><th>Every run</th><th class="owner">Owner</th></tr></thead>
+          <thead><tr><th id="flaky-what">Test</th><th id="flaky-where">Suite</th><th class="num" id="flaky-rate">Changed result</th><th>Every run</th><th class="owner">Owner</th></tr></thead>
           <tbody id="flaky-body"></tbody>
         </table>
       </div>
@@ -107,7 +149,7 @@
   </div>
 </main>
 
-<main class="pane" id="pane-quality" data-pane="quality" role="tabpanel" aria-labelledby="tab-quality">
+<main class="pane" id="pane-quality" data-pane="quality" hidden>
   <aside class="rail" aria-label="Rule sets">
     <h3>Rule sets</h3>
     <div class="ruleset-list" id="ruleset-list"></div>
@@ -176,21 +218,12 @@
 
 <dialog class="help" id="help" aria-labelledby="help-title">
   <div class="dialog-head"><h2 id="help-title">Keys</h2><button class="btn" id="help-close" type="button">Close</button></div>
-  <dl class="keys">
-    <dt>j, k</dt><dd>Older run, newer run</dd>
-    <dt>Up, Down</dt><dd>The same, inside the run list</dd>
-    <dt>i</dt><dd>Details of the run</dd>
-    <dt>o</dt><dd>Open your results</dd>
-    <dt>1, 2</dt><dd>Test runs, code quality</dd>
-    <dt>/</dt><dd>Go to the search box</dd>
-    <dt>t</dt><dd>Light or dark</dd>
-    <dt>?</dt><dd>This list</dd>
-    <dt>Esc</dt><dd>Close a panel, or leave a search box</dd>
-  </dl>
+  <dl class="keys" id="keys"></dl>
 </dialog>
 
 <script src="./js/fixtures.js?v=2"></script>
 <script src="./js/reports.js?v=2"></script>
-<script src="./js/testbench.js?v=5"></script>
+<script src="./js/projects.js?v=1"></script>
+<script src="./js/testbench.js?v=7"></script>
 </body>
 </html>

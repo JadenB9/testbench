@@ -1,35 +1,49 @@
 # testbench
 
-A bench for test results: every run on one roll of chart paper, with the suites,
-the failure and the flaky tests underneath. A second tab does the same for static
-analysis findings.
+Do all my projects still pass their tests, and if not, what broke, where and since when?
 
 Live: **https://j4den.com/testbench/**
 
-It opens on sample data for a project that doesn't exist. **Open your results**
-(or drop files on the page) to use your own: JUnit XML, one file per run, and
-SARIF. Files are read in the browser and never uploaded. They are remembered in
-`localStorage` until you go back to the sample.
+Each project runs its tests on GitHub Actions, on a page of its own. This puts them
+all on one: a row per project with the failing ones first, its last 30 runs, what is
+wrong in words, how long the tests take, and the dependency updates that are waiting.
 
-## What it does
+Choose a project for its runs on one chart, the jobs and steps of each run, the error
+GitHub noted, the steps that fail now and then, and links to the run and its log.
+**Check now** asks GitHub from the browser, which allows 60 questions an hour.
 
-**Test runs.** Passed, failed, skipped, time and coverage share one axis, and a
-line runs through the run you picked. Click a column, use the list, or press `j`
-and `k`. Below are the suites with each test's record over every run, the
-assertion with its diff and stack trace, and the tests that keep changing their
-mind. The details panel has the commit, the time per stage, a comparison with any
-other run, and the run as a log or as JUnit XML.
+The view is in the address, so a link opens on the same project and run. Light and
+dark follow the `theme` key the rest of j4den.com uses. `?` lists the keys.
 
-**Code quality.** Rule sets to switch on and off, findings by severity with the
-flagged lines, coverage against complexity, and the complex files that change most.
-What is showing can be saved as SARIF 2.1.0.
+It also opens files of your own: JUnit XML, one file per run, and SARIF. They are read
+in the browser, never uploaded, and kept in `localStorage` until you remove them. There
+is a sample for a project that doesn't exist, to see what those views look like.
 
-The run, tab, filters and test are in the address, so a link opens on the same
-view. Light and dark follow the `theme` key the rest of j4den.com uses. `?` lists
-the keys.
+## Where the results come from
 
-What a report file can't say isn't filled in: JUnit has no branch, author or
-coverage, and SARIF has no complexity or churn, so those parts are left out.
+`scripts/collect.mjs` runs every hour (`.github/workflows/collect.yml`). It lists the
+public repositories, keeps the ones that have workflows, reads their runs through
+GitHub's API and writes `projects.json`. The workflow puts that file on the branch
+`data`, which always has one commit with one file. The page reads it from there:
+
+    https://raw.githubusercontent.com/JadenB9/testbench/data/projects.json
+
+- A project fails when the newest finished run of one of its workflows on the default
+  branch failed. "Since" is the first run of that unbroken row of failures.
+- Runs already in the file aren't asked for again, so most hours take about 70 questions.
+- If a project can't be read, its old results stay with the time they were read. If
+  GitHub doesn't answer at all, nothing is written, and the page says how old its file is.
+- When nothing changed, the file is only written again after three hours.
+- `data/projects.json` is a copy for when the branch can't be reached.
+
+### Private projects
+
+The ones named at the top of `scripts/collect.mjs` are added when the repository has a
+secret `PROJECTS_TOKEN`: a fine-grained token for just those repositories, with
+**Actions: read** and **Pull requests: read** (Metadata: read comes with them). Their
+part of the file has the names of the project, workflows, jobs and steps, the results,
+the times, and links that only open for someone with access. Commit messages, branches,
+hashes, people and error text are never written. No other private repository is named.
 
 ## Running it
 
@@ -37,43 +51,40 @@ No build step and no dependencies.
 
 ```bash
 python3 -m http.server 8000     # then open http://localhost:8000
-node --test test/*.test.js
+node --test
+GITHUB_TOKEN=$(gh auth token) node scripts/collect.mjs --before data/projects.json --out projects.json
 ```
 
 ## Layout
 
 ```
-index.html              both tabs, the details panel and the key list
+index.html              all views, the details panel and the key list
 css/testbench.css       light and dark
-js/fixtures.js          the sample data
-js/reports.js           reads JUnit XML and SARIF into the same shape
+js/projects.js          GitHub's answers into projects, for the page and the collector
+js/reports.js           reads JUnit XML and SARIF
+js/fixtures.js          the sample
 js/testbench.js         drawing and interaction
+scripts/collect.mjs     the hourly check
+data/projects.json      a copy of the results
 fonts/                  IBM Plex Sans, Space Grotesk and JetBrains Mono
-test/                   the sample agrees with itself; the readers read
+test/                   the collector, the readers and the sample
 ```
 
-## The data
+## The file
 
-Everything is drawn from one object. In the sample:
+`{version, owner, checked, projects[]}`, and for each project:
 
-| key | shape |
+| key | what |
 |---|---|
-| `runs` | `{id, status, branch, sha, author, trigger, pr?, message, startedAt, stages[], passed, failed, skipped, coverage, failedBy?}`, oldest first |
-| `suites` | `{name, total, skipped, duration, cases[]}`, a case is `{name, duration, history, detail?}` |
-| `flaky` | `{suite, test, owner}` |
-| `rulesets` | `{name, prefix, count, enabled}` |
-| `findings` | `{sev, rule, msg, file, line, snippet[3]}` |
-| `files` | `{file, churn, complexity, coverage}` |
-| `scan` | the figures at the top of the code quality tab |
+| `name`, `branch`, `page`, `private`, `readAt` | the repository, its default branch and homepage, and when it was last read |
+| `workflows` | the ones that count, without automatic ones such as Dependabot's |
+| `failing` | `{workflow, job, step, since, sure, run}` for each failing workflow. `sure` is false when the row of failures may have started before the oldest run in the file |
+| `updates` | open Dependabot requests: number, title, result, and the run that failed |
+| `names` | names of jobs and steps; the runs refer to them by position |
+| `runs` | the last 30, oldest first: number, workflow, branch, event, title, hash, start, seconds, result, attempt, and the jobs with their steps |
 
-- A case's `history` has one letter per run: `P`, `F`, `S`, or `-` when it didn't
-  run. First failure and flakiness are worked out from it.
-- The sample lists only some cases of each suite, so `failedBy` holds the full
-  count per suite.
-- "12 min ago" is measured from `now` in the sample, so it reads the same any day.
-
-Runs read from files have a verdict, a time and a failure for every case in every
-run instead (see `js/reports.js`).
+Results are one letter: `P` passed, `F` failed, `C` cancelled, `S` skipped. The short
+keys are written and read by `pack` and `unpack` in `js/projects.js`.
 
 ## Licence
 
