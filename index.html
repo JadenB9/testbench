@@ -5,25 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>testbench: test runs and code quality</title>
 <meta name="description" content="A bench for test results. Twenty sample runs on one chart, or open your own JUnit XML and SARIF files; they are read in your browser and not uploaded.">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181a1b">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230a0a0a'/><path d='M7 10v16M13 6v20M25 6v20' stroke='%235fbf6a' stroke-width='4'/><path d='M19 14v12' stroke='%23f0705f' stroke-width='4'/></svg>">
 <script>
-// The site's theme rule, before paint: a saved choice wins, otherwise the
-// device decides. Dark carries no attribute.
+// The site's theme rule, before paint: a saved choice wins, otherwise
+// dark, which carries no attribute.
 (function () {
   try {
     var saved = localStorage.getItem('theme');
-    if (saved === 'light' || (!saved && window.matchMedia &&
-        window.matchMedia('(prefers-color-scheme: light)').matches)) {
-      document.documentElement.setAttribute('data-theme', 'light');
-    }
+    if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    if (localStorage.getItem('shade') === 'black') document.documentElement.setAttribute('data-shade', 'black');
   } catch (e) { /* storage off */ }
 })();
 </script>
 <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./css/icons.css?v=1">
-<link rel="stylesheet" href="./css/testbench.css?v=5">
+<link rel="stylesheet" href="./css/testbench.css?v=6">
 </head>
 <body>
 
@@ -192,6 +190,6 @@
 
 <script src="./js/fixtures.js?v=2"></script>
 <script src="./js/reports.js?v=2"></script>
-<script src="./js/testbench.js?v=3"></script>
+<script src="./js/testbench.js?v=4"></script>
 </body>
 </html>

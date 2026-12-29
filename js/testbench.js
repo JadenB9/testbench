@@ -32,7 +32,7 @@
   // Same contract as the rest of j4den.com: data-theme="light" on <html>
   // for light, no attribute for dark, the choice saved as localStorage.theme.
   // The inline script in <head> already applied it before paint.
-  const THEME_COLOR = { dark: "#0a0a0a", light: "#ffffff" };
+  const THEME_COLOR = { dark: "#181a1b", light: "#ffffff" };
 
   function currentTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -59,15 +59,6 @@
   function initTheme() {
     applyTheme(currentTheme());
     $("theme-toggle").addEventListener("click", toggleTheme);
-    // with nothing saved, keep following the device if it changes
-    const mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");
-    if (mq && mq.addEventListener) {
-      mq.addEventListener("change", (e) => {
-        let saved = null;
-        try { saved = localStorage.getItem("theme"); } catch (err) { /* ignore */ }
-        if (!saved) applyTheme(e.matches ? "light" : "dark");
-      });
-    }
   }
 
   function notice(msg) {
