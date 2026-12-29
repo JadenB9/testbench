@@ -39,6 +39,7 @@ jobs:
             echo "from the branch data"
           else
             cp data/projects.json before.json
+            echo "ALWAYS=--always" >> "$GITHUB_ENV"   # there is no branch yet, so write one
             echo "from the copy in the repository"
           fi
       - name: Ask GitHub
@@ -46,7 +47,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
-        run: node scripts/collect.mjs --before before.json --out projects.json
+        run: node scripts/collect.mjs --before before.json --out projects.json $ALWAYS
       # The branch always has one commit with one file, so the repository doesn't grow.
       # A push that doesn't get through is tried again next hour; the page says how old its file is.
       - name: Publish

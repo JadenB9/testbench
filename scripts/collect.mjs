@@ -1,5 +1,5 @@
 // Reads the test runs of my projects from GitHub Actions and writes them to one file for the page.
-//   GITHUB_TOKEN=... node scripts/collect.mjs --out projects.json [--before old.json]
+//   GITHUB_TOKEN=... node scripts/collect.mjs --out projects.json [--before old.json] [--always]
 // PROJECTS_TOKEN is optional: with it the private projects named below are read too, and of those
 // only names of workflows, jobs and steps, results, times and links are written.
 // What was read before is not asked for again. A project GitHub doesn't answer for keeps what it had.
@@ -77,7 +77,7 @@ async function listProjects(ask, askPrivate, before, log) {
 const withoutTimes = (file) => JSON.stringify({ ...file, checked: '', projects: file.projects.map((p) => ({ ...p, readAt: '' })) });
 
 /** Returns the new file, or null when there is nothing worth writing. */
-export async function collect({ ask, askPrivate = null, before = null, now = new Date(), log = console.log }) {
+export async function collect({ ask, askPrivate = null, before = null, always = false, now = new Date(), log = console.log }) {
   const time = now.toISOString().replace(/\.\d+Z$/, 'Z');
   const old = new Map(((before && before.version === 1 && before.projects) || []).map((p) => [p.name, p]));
   let list;
@@ -107,7 +107,7 @@ export async function collect({ ask, askPrivate = null, before = null, now = new
 
   done.sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const file = { version: 1, owner: OWNER, checked: time, projects: done };
-  if (before && before.version === 1 && withoutTimes(before) === withoutTimes(file) && now - Date.parse(before.checked) < QUIET) {
+  if (!always && before && before.version === 1 && withoutTimes(before) === withoutTimes(file) && now - Date.parse(before.checked) < QUIET) {
     log('Nothing new since the last time.');
     return null;
   }
@@ -124,7 +124,7 @@ async function main() {
   }
   const ask = asker(process.env.GITHUB_TOKEN);
   const askPrivate = process.env.PROJECTS_TOKEN ? asker(process.env.PROJECTS_TOKEN) : null;
-  const file = await collect({ ask, askPrivate, before });
+  const file = await collect({ ask, askPrivate, before, always: process.argv.includes('--always') });
   if (file) writeFileSync(out, JSON.stringify(file) + '\n');
   console.log(`${ask.state.count + (askPrivate ? askPrivate.state.count : 0)} requests${file ? `, ${Math.round(JSON.stringify(file).length / 1024)} KB` : ''}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${!!file}\n`);

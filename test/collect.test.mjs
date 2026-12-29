@@ -117,6 +117,7 @@ test('what is known is not asked for again, and nothing new writes nothing for t
   const first = await go(github(repo));
   const ask = github(repo);
   assert.equal(await go(ask, { before: first, now: new Date(+NOW + 2 * 3600e3) }), null);
+  assert.ok(await go(ask, { before: first, always: true }), 'the first time, when there is no branch for the results yet');
   assert.equal(ask.calls.length, 4, ask.calls.join('\n'));
   assert.ok(!ask.calls.some((c) => /jobs|check-runs/.test(c)));
   const later = await go(github(repo), { before: first, now: new Date(+NOW + 4 * 3600e3) });
