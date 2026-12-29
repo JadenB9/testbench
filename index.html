@@ -21,7 +21,7 @@
 </script>
 <link rel="preload" href="fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./css/icons.css?v=1">
-<link rel="stylesheet" href="./css/testbench.css?v=6">
+<link rel="stylesheet" href="./css/testbench.css?v=7">
 </head>
 <body>
 
@@ -48,7 +48,7 @@
 <main class="pane" id="pane-runs" data-pane="runs" role="tabpanel" aria-labelledby="tab-runs">
   <aside class="rail" aria-label="Runs">
     <div class="rail-tools">
-      <input class="search" id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by number, commit, branch, author or message" autocomplete="off" spellcheck="false">
+      <input class="search" id="run-search" type="search" placeholder="Find a run" aria-label="Find a run by number, commit, branch, author or message" autocomplete="off" autocapitalize="none" autocorrect="off" enterkeyhint="search" spellcheck="false">
       <div class="choice" id="run-filter" role="group" aria-label="Which runs">
         <button data-value="all">All</button>
         <button data-value="failed">Failed</button>
@@ -73,6 +73,7 @@
 
     <section aria-label="All runs on one chart">
       <div class="chart" id="paper"></div>
+      <div class="steps" role="group" aria-label="Runs"><button data-icon="left" class="btn" id="btn-older" type="button">Older run</button><button class="btn" id="btn-newer" type="button">Newer run</button></div>
       <p class="caption" id="paper-note"></p>
     </section>
 
@@ -142,7 +143,7 @@
           <button data-value="major">Major</button>
           <button data-value="minor">Minor</button>
         </div>
-        <input class="search" id="finding-search" type="search" placeholder="Rule, message or file" aria-label="Find a finding by rule, message or file" autocomplete="off" spellcheck="false">
+        <input class="search" id="finding-search" type="search" placeholder="Rule, message or file" aria-label="Find a finding by rule, message or file" autocomplete="off" autocapitalize="none" autocorrect="off" enterkeyhint="search" spellcheck="false">
       </div>
       <div class="table-wrap">
         <table class="findings">
@@ -190,6 +191,6 @@
 
 <script src="./js/fixtures.js?v=2"></script>
 <script src="./js/reports.js?v=2"></script>
-<script src="./js/testbench.js?v=4"></script>
+<script src="./js/testbench.js?v=5"></script>
 </body>
 </html>

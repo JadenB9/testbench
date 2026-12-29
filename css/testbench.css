@@ -67,30 +67,30 @@ code, pre { font: inherit; }
 button, input, select { font: inherit; color: inherit; border-radius: var(--radius); }
 button { background: none; border: 0; cursor: pointer; text-align: left; }
 a, .link { color: var(--bright); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
-a:hover, .link:hover { text-decoration-color: currentColor; }
+@media (hover: hover) { a:hover, .link:hover { text-decoration-color: currentColor; } }
 :focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
 .soft { color: var(--soft); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .btn { min-height: 34px; padding: 4px 13px; border: 1px solid var(--edge); border-radius: var(--radius); }
-.btn:hover:not(:disabled) { border-color: var(--bright); color: var(--bright); }
+@media (hover: hover) { .btn:hover:not(:disabled) { border-color: var(--bright); color: var(--bright); } }
 .btn:disabled { color: var(--soft); border-color: var(--rule); cursor: default; }
 .search { min-height: 34px; width: 100%; padding: 4px 9px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); }
 .search::placeholder { color: var(--soft); opacity: 1; }
 .choice { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .choice button { border-radius: 0; min-height: 32px; color: var(--soft); border-bottom: 1px solid transparent; }
-.choice button:hover { color: var(--bright); }
+@media (hover: hover) { .choice button:hover { color: var(--bright); } }
 .choice button[aria-pressed="true"] { color: var(--bright); border-bottom-color: var(--bright); }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 30px; padding: 6px 24px 0; }
 .name { font-size: 16px; }
 .tabs { display: flex; gap: 22px; }
 .tab { border-radius: 0; min-height: 38px; color: var(--soft); border-bottom: 1px solid transparent; }
-.tab:hover { color: var(--bright); }
+@media (hover: hover) { .tab:hover { color: var(--bright); } }
 .tab[aria-selected="true"] { color: var(--bright); border-bottom-color: var(--bright); }
 .top-right { margin-left: auto; display: flex; gap: 18px; }
 #btn-help { color: var(--soft); text-decoration: none; }
-#btn-help:hover { color: var(--bright); }
+@media (hover: hover) { #btn-help:hover { color: var(--bright); } }
 
 .source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 6px 24px 12px; border-bottom: 1px solid var(--rule); }
 .source p { color: var(--soft); max-width: 124ch; }
@@ -99,14 +99,14 @@ a:hover, .link:hover { text-decoration-color: currentColor; }
 /* the page shows once the runs are drawn, so nothing in it jumps */
 @media (scripting: enabled) { body:has(#paper:empty) :is(.source, .pane) { visibility: hidden; } }
 .pane { display: grid; grid-template-columns: 292px minmax(0, 1fr); align-items: start; }
-.rail { position: sticky; top: 0; display: flex; flex-direction: column; max-height: 100vh; padding: 14px 0 0 24px; }
+.rail { position: sticky; top: 0; display: flex; flex-direction: column; max-height: 100vh; max-height: 100dvh; padding: 14px 0 0 24px; }
 .rail h3 { margin-bottom: 8px; }
 .rail-tools { display: grid; gap: 6px; padding-bottom: 8px; }
 .run-list { overflow-y: auto; min-height: 0; border-top: 1px solid var(--rule); }
 .rail-foot { padding: 8px 0 60px; color: var(--soft); }
 
 .run-item { display: grid; grid-template-columns: 24px 1fr auto; gap: 0 6px; width: 100%; padding: 8px 10px 8px 4px; border-bottom: 1px solid var(--rule); }
-.run-item:hover { background: var(--panel); }
+@media (hover: hover) { .run-item:hover { background: var(--panel); } }
 .run-item.is-active { background: var(--now); }
 .run-item .mark { grid-row: span 2; margin-top: 1px; }
 .run-item:focus-visible { outline-offset: -3px; }
@@ -170,7 +170,7 @@ a:hover, .link:hover { text-decoration-color: currentColor; }
 .suite-row { position: relative; padding-left: 20px; }
 .suite-row::before { left: 4px; top: 7px; color: var(--soft); }
 .is-open > .suite-row::before { content: "\2212"; }
-.suite-row:hover { background: var(--panel); }
+@media (hover: hover) { .suite-row:hover { background: var(--panel); } }
 .suite-name { color: var(--bright); overflow-wrap: anywhere; }
 .suite-counts { color: var(--soft); font-size: 13px; }
 .t-fail { color: var(--fail); }
@@ -178,7 +178,7 @@ a:hover, .link:hover { text-decoration-color: currentColor; }
 .case-list { display: none; padding-bottom: 6px; }
 .is-open > .case-list { display: block; }
 .case-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 60px; gap: 8px; align-items: center; width: 100%; padding: 5px 4px; font-size: 14px; line-height: 1.4; }
-.case-row:hover { background: var(--panel); }
+@media (hover: hover) { .case-row:hover { background: var(--panel); } }
 .case-row.is-picked { background: var(--now); }
 .case-name { overflow-wrap: anywhere; }
 .case-more { padding: 5px 4px 5px 32px; color: var(--soft); font-size: 14px; }
@@ -214,7 +214,7 @@ td.file { font-size: 14px; }
 .measures { margin-top: 20px; }
 
 .finding { cursor: pointer; }
-.finding:hover { background: var(--panel); }
+@media (hover: hover) { .finding:hover { background: var(--panel); } }
 .finding-toggle { color: var(--bright); }
 .sev-blocker { color: var(--fail); font-weight: 700; }
 .sev-major { color: var(--bright); }
@@ -257,7 +257,7 @@ dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--edge)
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .dialog-head h2 { font-size: 16px; }
-.drawer { margin: 0 0 0 auto; width: min(520px, 100vw); height: 100vh; max-height: none; max-width: none; border-width: 0 0 0 1px; }
+.drawer { margin: 0 0 0 auto; width: min(520px, 100vw); height: 100vh; height: 100dvh; max-height: none; max-width: none; border-width: 0 0 0 1px; }
 .drawer h3 { margin: 24px 0 6px; }
 .drawer select { max-width: 100%; font-size: 14px; min-height: 34px; padding: 2px 6px; font-weight: 400; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); }
 .stages { display: flex; height: 26px; margin-bottom: 6px; }
@@ -311,4 +311,30 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
   .finding-toggle { min-height: 0; }
   .sev-row { grid-template-columns: 64px 24px minmax(0, 1fr); }
   .sev-row .soft { display: none; }
+}
+
+/* fingers: 44 pixels to tap; the runs on the chart are narrower, so a finger can slide along them
+   and there are two buttons to step from one to the next */
+.steps { display: none; }
+@media (pointer: coarse) {
+  #btn-help { display: none; }
+  .tab, .btn, .search, .choice button, .top-right .link, .source .link, .drawer select, .case-row, .suite-row { min-height: 44px; }
+  .choice button { min-width: 44px; }
+  .suite-row { align-content: center; }
+  .suite-row::before { top: 11px; }
+  input, select, .drawer select { font-size: 16px; }
+  .top-right .link { min-width: 44px; justify-content: center; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .steps .btn { text-align: center; }
+  .chart { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+  .pick { min-height: 32px; }
+  .ch-axis .ch-plot { height: 32px; }
+  .rs-item { min-height: 52px; }
+  .rs-item input { width: 20px; height: 20px; margin-top: 1px; }
+  .rs-item { grid-template-columns: 28px 1fr; }
+  .flaky button, .finding-toggle { min-height: 44px; }
+  .findings tr.finding { align-items: center; }
+  .footer a, .changed a { display: inline-block; padding: 11px 0; }
+  dialog { overscroll-behavior: contain; }
+  html:has(dialog:modal) { overflow: hidden; }
 }

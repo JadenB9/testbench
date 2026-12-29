@@ -416,9 +416,11 @@
       return `<button class="pick${i === cur ? " is-now" : ""}" data-pick="${run.id}" tabindex="${i === cur ? 0 : -1}" title="${label}" aria-label="${label}"${i === cur ? ' aria-current="true"' : ""}>${named ? run.id : ""}</button>`;
     }).join("");
     if (focused) { const b = box.querySelector(".pick.is-now"); if (b) b.focus({ preventScroll: true }); }
+    $("btn-older").disabled = cur <= 0;
+    $("btn-newer").disabled = cur >= n - 1;
     const gap = F.runs.find((x) => x.status === "cancelled");
     $("paper-note").textContent = n === 1 ? "One run so far. Open several files at once to see them side by side."
-      : "Pick a run anywhere on the chart." + (gap ? ` The gap is run #${gap.id}, which was cancelled.` : "");
+      : (matchMedia("(pointer: coarse)").matches ? "Tap the chart or slide along it to pick a run." : "Pick a run anywhere on the chart.") + (gap ? ` The gap is run #${gap.id}, which was cancelled.` : "");
   }
 
   function visibleSuites(list) {
@@ -911,6 +913,19 @@
       if (e.clientX < plot.left || e.clientX >= plot.right) return;
       selectRun(F.runs[Math.min(F.runs.length - 1, Math.floor(((e.clientX - plot.left) / plot.width) * F.runs.length))]);
     });
+    // A finger can slide along the chart; the runs are too narrow to hit one by one
+    const slide = (e) => {
+      if (e.pointerType !== "touch") return;
+      const plot = $("paper").querySelector(".ch-plot").getBoundingClientRect();
+      const i = Math.floor(((e.clientX - plot.left) / plot.width) * F.runs.length);
+      const run = F.runs[Math.min(F.runs.length - 1, Math.max(0, i))];
+      if (run !== currentRun) selectRun(run);
+    };
+    // every run draws the chart again, so the box itself has to hold on to the finger
+    $("paper").addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") $("paper").setPointerCapture(e.pointerId); });
+    $("paper").addEventListener("pointermove", slide);
+    $("btn-older").addEventListener("click", () => stepChart(-1));
+    $("btn-newer").addEventListener("click", () => stepChart(1));
     $("paper").addEventListener("keydown", (e) => {
       const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
       const next = d && e.target.dataset.pick && F.runs[runIndex(currentRun) + d];
@@ -937,6 +952,11 @@
   function renderSized() {
     if (activeTab === "runs") renderPaper();
     else if (!F.qualityOwn) renderScatter();
+  }
+
+  function stepChart(delta) {
+    const next = F.runs[runIndex(currentRun) + delta];
+    if (next) selectRun(next);
   }
 
   function stepRun(delta, focusItem) {
@@ -1040,6 +1060,8 @@
   }
 
   function initSource() {
+    // an iPhone doesn't know SARIF and would gray those files out
+    if (matchMedia("(pointer: coarse)").matches) $("file-input").removeAttribute("accept");
     $("btn-open").addEventListener("click", () => $("file-input").click());
     $("file-input").addEventListener("change", (e) => { openFiles(e.target.files); e.target.value = ""; });
     $("btn-sample").addEventListener("click", () => {
