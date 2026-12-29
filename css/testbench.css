@@ -81,11 +81,15 @@ a:hover, .link:hover { text-decoration-color: currentColor; }
 .tab:hover { color: var(--bright); }
 .tab[aria-selected="true"] { color: var(--bright); border-bottom-color: var(--bright); }
 .top-right { margin-left: auto; display: flex; gap: 18px; }
+#btn-help { color: var(--soft); text-decoration: none; }
+#btn-help:hover { color: var(--bright); }
 
 .source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 6px 24px 12px; border-bottom: 1px solid var(--rule); }
 .source p { color: var(--soft); max-width: 124ch; }
 .problems { margin: 12px 24px 0; padding: 8px 12px; background: var(--fail-bg); color: var(--ink); }
 
+/* the page shows once the runs are drawn, so nothing in it jumps */
+@media (scripting: enabled) { body:has(#paper:empty) :is(.source, .pane) { visibility: hidden; } }
 .pane { display: grid; grid-template-columns: 292px minmax(0, 1fr); align-items: start; }
 .rail { position: sticky; top: 0; display: flex; flex-direction: column; max-height: 100vh; padding: 14px 0 0 24px; }
 .rail h3 { margin-bottom: 8px; }
@@ -213,7 +217,7 @@ td.file { font-size: 14px; }
 .snippet span.sn-no { display: inline-block; min-width: 3.4em; padding-right: 1em; text-align: right; color: var(--soft); }
 .snippet .is-hit { background: var(--fail-bg); }
 
-.rs-item { display: grid; grid-template-columns: 22px 1fr; padding: 8px 4px; border-top: 1px solid var(--rule); cursor: pointer; }
+.rs-item { display: grid; grid-template-columns: 22px 1fr; align-content: start; padding: 8px 4px; border-top: 1px solid var(--rule); cursor: pointer; }
 .rs-item input { width: 16px; height: 16px; margin-top: 3px; accent-color: var(--ink); }
 .rs-count { grid-column: 2; color: var(--soft); font-size: 14px; }
 .rs-item.is-off .rs-name { color: var(--soft); }
