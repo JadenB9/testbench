@@ -117,7 +117,6 @@ test('what is known is not asked for again, and nothing new writes nothing for t
   const first = await go(github(repo));
   const ask = github(repo);
   assert.equal(await go(ask, { before: first, now: new Date(+NOW + 2 * 3600e3) }), null);
-  assert.ok(await go(ask, { before: first, always: true }), 'the first time, when there is no branch for the results yet');
   assert.equal(ask.calls.length, 4, ask.calls.join('\n'));
   assert.ok(!ask.calls.some((c) => /jobs|check-runs/.test(c)));
   const later = await go(github(repo), { before: first, now: new Date(+NOW + 4 * 3600e3) });
@@ -126,6 +125,13 @@ test('what is known is not asked for again, and nothing new writes nothing for t
   const more = github(repo);
   assert.equal(one(await go(more, { before: first }), 'shop').runs.length, 4);
   assert.equal(more.calls.filter((c) => c.includes('/jobs')).length, 1);
+});
+
+test('the first time, when there is no branch for the results yet, they are written without any news', async () => {
+  const ask = github({ shop: { runs: [run({ n: 1, day: at(20) })] } });
+  const first = await go(ask);
+  assert.equal(await go(ask, { before: first }), null);
+  assert.ok(await go(ask, { before: first, always: true }));
 });
 
 test('updates of Dependabot: one that breaks something, one that passes, one still running', async () => {
