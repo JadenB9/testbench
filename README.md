@@ -66,7 +66,7 @@ js/fixtures.js          the sample
 js/testbench.js         drawing and interaction
 scripts/collect.mjs     the hourly check
 data/projects.json      a copy of the results
-fonts/                  IBM Plex Sans, Space Grotesk and JetBrains Mono
+fonts/                  J4 Sans, Space Grotesk and JetBrains Mono
 test/                   the collector, the readers and the sample
 ```
 
@@ -88,4 +88,4 @@ keys are written and read by `pack` and `unpack` in `js/projects.js`.
 
 ## Licence
 
-MIT. IBM Plex Sans, Space Grotesk and JetBrains Mono are under the SIL Open Font License 1.1, see `fonts/OFL.txt`.
+MIT. J4 Sans (IBM Plex Sans, cut down and renamed), Space Grotesk and JetBrains Mono are under the SIL Open Font License 1.1, see `fonts/OFL.txt`.
