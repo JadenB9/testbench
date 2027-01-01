@@ -263,7 +263,7 @@
     if (place === "files" && !useOwn()) place = "board";
     if (place === "board" || place === "project") {
       const wanted = p.get("project");
-      if (!board) { drawPlace(); await getBoard(); }
+      if (!board) { const got = getBoard(); drawPlace(); await got; }   // asked first, so the page says it is reading
       if (!board) place = "board";
       else if (wanted) {
         project = board.projects.find((x) => x.name.toLowerCase() === wanted.toLowerCase());
@@ -394,8 +394,8 @@
     document.title = `${late ? "Old results" : v.failing ? `${v.failing} failing` : "All passing"}, testbench`;
 
     $("board-old").hidden = !late && !board.copy;
-    $("board-old").innerHTML = (board.copy ? `GitHub didn't send the newest results, so this is a copy from ${esc(fmtDate(board.checked))}. ` : late ? `These results are from ${esc(fmtDate(board.checked))}. ` : "") +
-      (late ? `They should be new every hour. <a href="${COLLECTOR}" target="_blank" rel="noopener">See why the check stopped</a>.` : "");
+    $("board-old").innerHTML = (board.copy ? `GitHub didn't send the newest results, so this is a copy from ${esc(fmtDate(board.checked))}. Reload the page to ask again.` : late ? `These results are from ${esc(fmtDate(board.checked))}. ` : "") +
+      (late && !board.copy ? `They should be new every hour. <a href="${COLLECTOR}" target="_blank" rel="noopener">See why the check stopped</a>.` : "");
 
     $("board-body").hidden = false;
     $("count-all").textContent = all.length;
@@ -1120,7 +1120,7 @@
     v.textContent = counts.blocker ? `${counts.blocker} blocking` : "Nothing blocking";
     v.dataset.status = counts.blocker ? "failed" : "passed";
     $("scan-sub").innerHTML = F.qualityOwn
-      ? `${F.findings.length} findings in ${new Set(F.findings.map((f) => f.file)).size} files`
+      ? `${plural(F.findings.length, "finding")} in ${plural(new Set(F.findings.map((f) => f.file)).size, "file")}`
       : `${s.files} files, ${s.lines.toLocaleString("en-US")} lines, scanned in ${esc(s.took)} at <code>${esc(s.sha)}</code>`;
     $("q-measures").innerHTML = F.qualityOwn ? "" : "<tbody>" + [
       ["Debt", s.debt, s.debtTime.replace(/^est\. /, "about ")],
@@ -1142,7 +1142,7 @@
 
   function snippetHTML(f) {
     if (!f.snippet) return "The report has no code for this one.";
-    const start = f.snippetFrom || Math.max(1, f.line - 1);
+    const start = Number(f.snippetFrom) || Math.max(1, f.line - 1);
     return f.snippet.map((text, k) => {
       const n = start + k;
       return `<span class="sn-line${n === f.line ? " is-hit" : ""}"><span class="sn-no">${n}</span>${esc(text) || " "}</span>`;
@@ -1164,7 +1164,7 @@
               `<td><span class="sev-${f.sev}">${f.sev[0].toUpperCase() + f.sev.slice(1)}</span></td>` +
               `<td><button class="finding-toggle" aria-expanded="${open}" aria-controls="snippet-${i}">${esc(f.rule)}</button></td>` +
               `<td>${esc(f.msg)}</td>` +
-              `<td class="file">${path(f.file)}</td><td class="num">${f.line || ""}</td></tr>` +
+              `<td class="file">${path(f.file)}</td><td class="num">${Number(f.line) || ""}</td></tr>` +
               (open
                 ? `<tr class="snippet-row" id="snippet-${i}"><td colspan="5"><pre class="snippet">${snippetHTML(f)}</pre></td></tr>`
                 : "");

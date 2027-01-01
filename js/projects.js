@@ -222,7 +222,7 @@
   }
 
   function readFile(json) {
-    if (!json || json.version !== 1 || !Array.isArray(json.projects) || Number.isNaN(Date.parse(json.checked))) return null;
+    if (!json || json.version !== 1 || !Array.isArray(json.projects) || !json.projects.length || Number.isNaN(Date.parse(json.checked))) return null;
     return { owner: String(json.owner), checked: json.checked, projects: json.projects.map(unpack) };
   }
 

@@ -49,6 +49,15 @@ test("sarif: levels, default levels, snippets", () => {
   assert.deepEqual(q.rulesets, [{ name: "lint", count: 2, enabled: true }]);
 });
 
+test("sarif: a file from somebody else can't put markup in place of a line number", () => {
+  const bad = '<img src=x onerror=alert(1)>';
+  const doc = { runs: [null, { tool: null, results: [null, { ruleId: { a: 1 }, message: { text: 5 }, locations: [{ physicalLocation: { artifactLocation: { uri: 7 }, region: { startLine: bad, snippet: { text: "x" } } } }] },
+    { ruleId: "a", message: { text: "b" }, locations: [{ physicalLocation: { region: { startLine: "7" } } }] }] }] };
+  const { quality: q } = readReports([{ name: "x.sarif", text: JSON.stringify(doc) }]);
+  assert.deepEqual(q.findings.map((f) => [f.rule, f.msg, f.file, f.line, f.snippetFrom]), [["no rule id", "", "", 0, 1], ["a", "b", "", 7, 0]]);
+  assert.match(readReports([{ name: "y.sarif", text: '{"runs":[null]}' }]).problems[0], /not a SARIF report/);
+});
+
 test("other files are named, not swallowed", () => {
   const { runs, quality, problems } = readReports([
     { name: "a.txt", text: "hello" }, { name: "b.json", text: "{}" }, { name: "c.json", text: "{" }, { name: "d.xml", text: "<note/>" }, { name: "e.xml", text: "<testsuite/>" }, { name: "f.xml", text: "" },

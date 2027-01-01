@@ -111,30 +111,33 @@
     return { runs, suites: out, flaky, stageNames: ["tests"], own: true, files: list.map((p) => p.name) };
   }
 
+  // A report can come from anywhere, so a line is a number and a text is a text, whatever the file says
+  const line = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+  const words = (...list) => { const s = list.find((v) => typeof v === "string" && v); return s || ""; };
   const SEVERITY = { error: "blocker", warning: "major", note: "minor", none: "minor" };
 
   function readSarif(name, json) {
     if (!json || !Array.isArray(json.runs)) return null;
     const sets = [], findings = [];
-    json.runs.forEach((run) => {
+    json.runs.filter(Boolean).forEach((run) => {
       const driver = (run.tool && run.tool.driver) || {};
       const rules = Array.isArray(driver.rules) ? driver.rules : [];
-      const set = driver.name || name;
+      const set = words(driver.name, name);
       sets.push({ name: set, count: rules.length, enabled: true });
-      (run.results || []).forEach((r) => {
-        const rule = rules[r.ruleIndex] || rules.find((x) => x.id === r.ruleId) || {};
+      (Array.isArray(run.results) ? run.results : []).filter(Boolean).forEach((r) => {
+        const rule = rules[r.ruleIndex] || rules.find((x) => x && x.id === r.ruleId) || {};
         const place = ((r.locations || [])[0] || {}).physicalLocation || {};
         const region = place.region || {};
         const shown = (place.contextRegion && place.contextRegion.snippet && place.contextRegion) || (region.snippet && region);
         const level = r.level || (rule.defaultConfiguration && rule.defaultConfiguration.level) || "warning";
         findings.push({
           sev: SEVERITY[level] || "major",
-          rule: r.ruleId || rule.id || "no rule id",
-          msg: (r.message && (r.message.text || r.message.markdown)) || (rule.shortDescription && rule.shortDescription.text) || "",
-          file: decodeURI_((place.artifactLocation && place.artifactLocation.uri) || "").replace(/^file:\/+/, "/"),
-          line: region.startLine || 0,
+          rule: words(r.ruleId, rule.id, "no rule id"),
+          msg: words(r.message && r.message.text, r.message && r.message.markdown, rule.shortDescription && rule.shortDescription.text),
+          file: decodeURI_(words(place.artifactLocation && place.artifactLocation.uri)).replace(/^file:\/+/, "/"),
+          line: line(region.startLine),
           snippet: shown ? String(shown.snippet.text || "").replace(/\n$/, "").split("\n") : null,
-          snippetFrom: shown ? shown.startLine || region.startLine || 1 : 0,
+          snippetFrom: shown ? line(shown.startLine) || line(region.startLine) || 1 : 0,
           set,
         });
       });
@@ -169,7 +172,7 @@
         let json = null;
         try { json = JSON.parse(text); } catch (e) { problems.push(`${f.name} is damaged JSON.`); continue; }
         const r = readSarif(f.name, json);
-        if (r) { sarif.push(r); sarifNames.push(f.name); } else problems.push(`${f.name} is JSON, but not a SARIF report.`);
+        if (r && r.sets.length) { sarif.push(r); sarifNames.push(f.name); } else problems.push(`${f.name} is JSON, but not a SARIF report.`);
       } else problems.push(`${f.name} is neither JUnit XML nor SARIF.`);
     }
     return { runs: junit.length ? buildRuns(junit) : null, quality: sarif.length ? buildQuality(sarif, sarifNames) : null, problems };
