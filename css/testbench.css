@@ -308,6 +308,7 @@ td.file { font-size: 14px; }
 .hs-bar { display: block; height: 13px; margin-top: 4px; background: var(--line); }
 
 .footer { padding: 10px 24px 64px; }
+.footer a + a { margin-left: 14px; }
 .place:not([hidden]) ~ .footer { padding-left: 316px; }
 .notice { position: fixed; right: 24px; bottom: 18px; z-index: 5; background: var(--bright); color: var(--bg); }
 .notice:not(:empty) { padding: 8px 14px; }
