@@ -318,7 +318,7 @@
     }
     $("btn-open").hidden = live;
     $("btn-forget").hidden = !files;
-    document.title = live ? `${project.name}${project.failing.length ? " is failing" : ""}, testbench` : files ? "Your results, testbench" : "Sample, testbench";
+    document.title = live ? `${project.name}${project.failing.length ? " is failing" : ""}, TestBench` : files ? "Your results, TestBench" : "Sample, TestBench";
     const onMainChip = document.querySelector('#run-filter [data-value="main"]');
     onMainChip.hidden = files;
     onMainChip.textContent = `On ${(live && project.branch) || "main"}`;
@@ -381,7 +381,7 @@
       $("board-sub").innerHTML = reading ? "" : 'Neither GitHub nor this site answered. <button class="link" id="btn-again" type="button">Try again</button>';
       $("board-body").hidden = true;
       $("board-old").hidden = true;
-      document.title = "testbench";
+      document.title = "TestBench";
       return;
     }
     const all = board.projects;
@@ -391,7 +391,7 @@
     $("verdict").innerHTML = mark(v.failing ? "failed" : late ? "skipped" : "passed") + esc(v.text);
     $("board-sub").textContent = `Checked ${ago(board.checked)}. ` + (broke.length ? `An update is waiting in ${broke.map((p) => p.name).join(", ")} because it breaks something.`
       : waiting.length ? `Updates are waiting in ${waiting.map((p) => p.name).join(", ")}.` : "No updates are waiting.");
-    document.title = `${late ? "Old results" : v.failing ? `${v.failing} failing` : "All passing"}, testbench`;
+    document.title = `${late ? "Old results" : v.failing ? `${v.failing} failing` : "All passing"}, TestBench`;
 
     $("board-old").hidden = !late && !board.copy;
     $("board-old").innerHTML = (board.copy ? `GitHub didn't send the newest results, so this is a copy from ${esc(fmtDate(board.checked))}. Reload the page to ask again.` : late ? `These results are from ${esc(fmtDate(board.checked))}. ` : "") +
